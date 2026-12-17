@@ -116,6 +116,7 @@ brain extract FILE    # a PDF's or an image's text into senses/, if pdftotext or
 brain fetch URL       # a web page cut down to its readable text, saved in senses/
 brain chats EXPORT OUT   # a Claude or ChatGPT export, one file per conversation
 brain session         # what you typed in this conversation, for `/ingest session`
+brain usage           # whether Claude uses the brain: questions that ran recall first, answers that cite a page, notes in its own memory
 brain fingerprint     # record a hash of each new input in senses/, so a later edit of one is caught
 brain fit senses/FILE # what an input bears on, before it is encoded, and the reasons for a salience; /ingest runs it
 brain new TYPE --title TITLE   # a page from its template, frontmatter filled in; `--from senses/FILE` for an episode

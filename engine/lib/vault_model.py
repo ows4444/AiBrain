@@ -23,7 +23,7 @@ __all__ = [
     "SUMMARY_MAX", "SUMMARY_BODY_WORDS", "MAX_ANSWERS", "ANSWER_MAX", "LOG_PATH", "FIELDS", "PROJECT_STATUSES",
     "PROJECT_FIELDS", "REQUIRED_FIELDS", "PRIVATE_FIELDS", "OPS", "SALIENT", "OWNER_FILE", "CHARACTER_FILE",
     "GOAL_LINE", "END", "REHEARSED_TYPES", "LINKED_TO_TYPES", "FADE_IGNORES_LINKS_FROM", "STUB_TYPES", "QUESTION",
-    "WORD", "STRETCH", "STOP_WORDS", "Page", "section", "system_path", "is_brain", "find_brain",
+    "WORD", "STRETCH", "STOP_WORDS", "Page", "section", "system_path", "is_brain", "find_brain", "session_brain", "ROOT_ENV",
     "parse_frontmatter", "as_list", "prose", "links_in", "candidate_notes", "candidates_in", "same_idea",
     "system_type_at", "claims_in", "relations_in", "parse_date", "owner_file", "owner_text", "under_title",
     "character_text", "character_lines", "owner_goals", "salience_level", "stem", "spelled", "tokens",
@@ -281,6 +281,20 @@ def find_brain(start):
         if parent == here:
             return None
         here = parent
+
+
+ROOT_ENV = "BRAIN_ROOT"
+
+
+def session_brain(start):
+    """The brain a session started at `start` works on: the nearest at or above it, else the one $BRAIN_ROOT
+    names when that is a brain, else None. The hooks' copy is shared.session_brain; tests/test_walls.py holds
+    the two equal. (The `brain` command takes $BRAIN_ROOT first: commands.brain_root.)"""
+    found = find_brain(start)
+    if found:
+        return found
+    named = os.environ.get(ROOT_ENV, "").strip()
+    return os.path.realpath(named) if named and is_brain(named) else None
 
 
 def parse_frontmatter(text):

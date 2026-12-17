@@ -987,5 +987,84 @@ class OutsideABrain(TempBrain):
         self.assertEqual(self.run_hook("wake_up.py", {}).stdout, "")
 
 
+class AwayFromTheBrain(TempBrain):
+    """A session opened in another project, with BRAIN_ROOT naming the brain: the briefing, prompt recall and the
+    recall check work there, and the walls guard the brain by its real path while the project's own files, even a
+    senses/ or cortex/ of its own, are left alone."""
+
+    def setUp(self):
+        super().setUp()
+        self.beside = tempfile.TemporaryDirectory()
+        self.addCleanup(self.beside.cleanup)
+        self.away = os.path.realpath(self.beside.name)
+        for rel in ("senses/a.md", "cortex/x.md"):
+            os.makedirs(os.path.dirname(os.path.join(self.away, rel)), exist_ok=True)
+            with open(os.path.join(self.away, rel), "w", encoding="utf-8") as fh:
+                fh.write("the project's own file\n")
+        self.write("senses/in.md", "an input\n")
+        self.write("cortex/concepts/spacing.md", page("concept", "Study spread over days lasts longer.\n", title="Spacing effect",
+                                                      summary="Spread study lasts longer.", status="established",
+                                                      created="2026-01-01", updated="2026-01-01"))
+        self.home = os.path.dirname(os.path.realpath(self.root))
+
+    def hook(self, script, payload, *argv, **env):
+        """A hook run as Claude Code runs it in a session opened in the other project."""
+        env = dict(os.environ, **dict(dict(CLAUDE_PROJECT_DIR=self.away, BRAIN_ROOT=self.root, HOME=self.home), **env))
+        return subprocess.run([sys.executable, os.path.join(HOOKS, script), *argv], input=json.dumps(payload),
+                              capture_output=True, text=True, env=env)
+
+    def test_the_walls_guard_the_brain_and_leave_the_project_alone(self):
+        brain_input = os.path.join(os.path.realpath(self.root), "senses", "in.md")
+        self.assertEqual(self.hook("gate.py", {"tool_name": "Edit", "tool_input": {"file_path": brain_input}},
+                                   "pre").returncode, 2)
+        self.assertEqual(self.hook("gate.py", {"tool_name": "Edit", "tool_input": {"file_path": "senses/a.md"}},
+                                   "pre").returncode, 0)
+
+    def test_a_shell_command_is_judged_when_it_reaches_into_the_brain(self):
+        def gate(command, cwd=None, **env):
+            return self.hook("gate.py", {"tool_name": "Bash", "tool_input": {"command": command},
+                                         "cwd": cwd or self.away}, "pre", **env)
+
+        name = os.path.basename(os.path.realpath(self.root))
+        self.assertEqual(gate("rm senses/a.md").returncode, 0)  # the project's own senses/
+        self.assertEqual(gate("rm senses/in.md", cwd=self.root).returncode, 2)  # the shell stands in the brain
+        self.assertEqual(gate(f"rm {os.path.realpath(self.root)}/senses/in.md").returncode, 2)
+        self.assertEqual(gate(f"rm ~/{name}/senses/in.md").returncode, 2)  # the brain from ~
+        self.assertEqual(gate(f"rm ~/{name}/senses/in.md", HOME=os.sep + "elsewhere").returncode, 0)
+        asked = gate("brain forget in --yes")  # `brain` works on BRAIN_ROOT from any folder
+        self.assertEqual(json.loads(asked.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
+        self.assertEqual(gate("rm senses/in.md", cwd=self.root, BRAIN_ROOT="").returncode, 0)  # no BRAIN_ROOT: silent
+        self.assertEqual(gate("rm senses/in.md", cwd=self.root, BRAIN_ROOT=self.away).returncode, 0)  # not a brain
+
+    def test_a_page_is_checked_in_the_brain_and_not_in_the_project(self):
+        def written(path):
+            return self.hook("gate.py", {"tool_name": "Write", "tool_input": {"file_path": path,
+                                                                              "content": "no frontmatter"}}, "post")
+
+        self.assertEqual(written("cortex/x.md").returncode, 0)
+        bad = self.write("cortex/concepts/bad.md", "no frontmatter")
+        self.assertEqual(written(os.path.realpath(bad)).returncode, 2)
+        self.assertEqual(written("").returncode, 0)
+
+    def test_the_briefing_prompt_recall_and_the_recall_check_work_there(self):
+        self.assertTrue(self.hook("wake_up.py", {}).stdout.startswith("Today: "))
+        self.assertEqual(self.hook("wake_up.py", {}, BRAIN_ROOT="").stdout, "")
+        asked = self.hook("prompt_recall.py", {"prompt": "What is the spacing effect?"}, BRAIN_PROMPT_RECALL="1")
+        self.assertIn("cortex/concepts/spacing.md", asked.stdout)
+        path = os.path.join(self.away, "session.jsonl")
+        with open(path, "w", encoding="utf-8") as fh:
+            for entry in ({"type": "user", "message": {"content": "what is spacing?"}},
+                          {"type": "assistant", "message": {"content": [
+                              {"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "brain recall spacing"}}]}},
+                          {"type": "assistant", "message": {"content": [{"type": "text", "text": "See [[spacing]]."}]}}):
+                fh.write(json.dumps(entry) + "\n")
+        self.assertEqual(self.hook("check_recall.py", {"transcript_path": path}).returncode, 2)  # no recall line
+
+    def test_a_compaction_away_from_the_brain_writes_nothing(self):
+        self.write("prefrontal/launch/CLAUDE.md", project())
+        self.assertEqual(self.hook("save_resume.py", {"trigger": "auto"}).returncode, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "prefrontal", "launch", "process")))
+
+
 if __name__ == "__main__":
     unittest.main()

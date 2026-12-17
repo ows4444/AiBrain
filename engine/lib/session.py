@@ -27,10 +27,14 @@ HOUSEKEEPING = ("/compact", "/clear", "/context", "/plugin", "/reload-plugins", 
                 "/config", "/status", "/cost", "/resume")
 
 
+def config_home():
+    """Claude Code's config folder: $CLAUDE_CONFIG_DIR, else ~/.claude."""
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
 def transcript_for(root):
     """The newest transcript Claude Code keeps for this folder, or None."""
-    home = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    folder = os.path.join(home, "projects", re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(root)))
+    folder = os.path.join(config_home(), "projects", re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(root)))
     files = glob.glob(os.path.join(folder, "*.jsonl"))
     return max(files, key=os.path.getmtime) if files else None
 
@@ -45,6 +49,26 @@ def text_of(content):
     return ""
 
 
+def owner_text(entry):
+    """What the owner typed in one transcript entry, a slash command as `/name arguments`; "" for anything else."""
+    if not isinstance(entry, dict) or entry.get("type") != "user":
+        return ""
+    if entry.get("isMeta") or entry.get("isSidechain") or entry.get("isCompactSummary"):
+        return ""
+    if (entry.get("origin") or {}).get("kind") not in (None, "human"):
+        return ""
+    text = text_of((entry.get("message") or {}).get("content")).strip()
+    command = COMMAND.search(text)
+    if command:
+        args = ARGS.search(text)
+        text = " ".join([command.group(1), (args.group(1).strip() if args else "")]).strip()
+    elif text.startswith("<"):
+        return ""  # what a local command printed, a reminder, a notification
+    if not text or text.split()[0] in HOUSEKEEPING:
+        return ""
+    return text
+
+
 def owner_messages(path):
     """[{when, text}] for what the owner typed; everything else in the transcript is left out."""
     out = []
@@ -54,23 +78,9 @@ def owner_messages(path):
                 entry = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(entry, dict) or entry.get("type") != "user":
-                continue
-            if entry.get("isMeta") or entry.get("isSidechain") or entry.get("isCompactSummary"):
-                continue
-            origin = (entry.get("origin") or {}).get("kind")
-            if origin not in (None, "human"):
-                continue
-            text = text_of((entry.get("message") or {}).get("content")).strip()
-            command = COMMAND.search(text)
-            if command:
-                args = ARGS.search(text)
-                text = " ".join([command.group(1), (args.group(1).strip() if args else "")]).strip()
-            elif text.startswith("<"):
-                continue  # what a local command printed, a reminder, a notification
-            if not text or text.split()[0] in HOUSEKEEPING:
-                continue
-            out.append({"when": str(entry.get("timestamp", ""))[:16].replace("T", " "), "text": text})
+            text = owner_text(entry)
+            if text:
+                out.append({"when": str(entry.get("timestamp", ""))[:16].replace("T", " "), "text": text})
     return out
 
 

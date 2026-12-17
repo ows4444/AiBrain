@@ -491,6 +491,13 @@ class TheLibraryKeepsItsOwnCopies(TempBrain):
             self.assertEqual((vaultlib.find_brain(start), errlog.brain_of(start)), (found, found), start)
             self.assertEqual(shared.is_brain(start), vaultlib.is_brain(start), start)
         self.assertEqual((shared.find_brain(inside), shared.find_brain(outside)), (os.path.realpath(self.root), None))
+        for named in ("", self.root, outside, "  "):  # BRAIN_ROOT: none, a brain, a folder that is none, blank
+            with mock.patch.dict(os.environ, {"BRAIN_ROOT": named}):
+                for start in (inside, outside):
+                    self.assertEqual(shared.session_brain(start), vaultlib.session_brain(start), (named, start))
+        with mock.patch.dict(os.environ, {"BRAIN_ROOT": self.root}):
+            self.assertEqual((shared.session_brain(outside), shared.session_brain(inside)),
+                             (os.path.realpath(self.root),) * 2)
         self.assertEqual((shared.MEMORY_DIRS, shared.PROJECTS_DIR, shared.CHARACTER_FILE),
                          (vaultlib.MEMORY_DIRS, vaultlib.PROJECTS_DIR, vaultlib.CHARACTER_FILE))
 

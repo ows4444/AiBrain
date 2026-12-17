@@ -28,6 +28,7 @@
     brain mcp                             a read-only MCP server on stdin and stdout, for other programs and Claude Code: search, recall, since, gaps, waiting, character, handed, feel, howto
     brain chats EXPORT OUT [...]          a Claude or ChatGPT export, one file per conversation
     brain session [TRANSCRIPT]            what the owner typed in this conversation, for /ingest session
+    brain usage [--since D] [--until D]   whether Claude uses the brain: questions checked first, answers cited, its own memory
     brain forget SOURCE [--yes]           what rests on one input; with the owner's yes, remove it and its episodes
     brain restore NAME [--dry-run]        bring a faded page back from dormant/ to cortex/ and the index; the move is logged
     brain resume                          write where the work stands to the active project's process/resume.md

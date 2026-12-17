@@ -36,8 +36,8 @@ def main():
         return
     prompt = json.load(sys.stdin).get("prompt") or ""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-    from vaultlib import Vault, find_brain
-    root = find_brain(ROOT)  # the brain may be above the folder the session started in
+    from vaultlib import Vault, session_brain
+    root = session_brain(ROOT)  # above the folder the session started in, or $BRAIN_ROOT
     if not root:
         return
     rows, why = Vault(root).prompt_recall(prompt)

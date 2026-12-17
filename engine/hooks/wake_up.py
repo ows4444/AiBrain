@@ -53,12 +53,12 @@ import errlog  # noqa: E402
 import schedule  # noqa: E402
 import setup  # noqa: E402
 import work  # noqa: E402
-from vaultlib import (LOG_PATH, OWNER_FILE, Vault, as_written, clock_day, character_lines, decide, find_brain,  # noqa: E402
+from vaultlib import (LOG_PATH, OWNER_FILE, Vault, as_written, clock_day, character_lines, decide, session_brain,  # noqa: E402
                       inbox_notes, is_brain, owner_text, policy_of, under_title)
 
 # The brain may be above the folder the session started in (prefrontal/<name>/).
 STARTED = os.path.realpath(ROOT)
-ROOT = find_brain(ROOT) or ROOT
+ROOT = session_brain(ROOT) or ROOT  # $BRAIN_ROOT when the session started in no brain
 
 SHOW = 5
 LINE = 160       # of one log line under "Last activity", the characters shown: the log keeps the whole line

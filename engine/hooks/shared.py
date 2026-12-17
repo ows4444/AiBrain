@@ -24,7 +24,7 @@ because an import broke. The error log is the one thing borrowed from there,
 inside a guard, since a log that cannot be written is no reason to fail.
 
 lib/ keeps its own copies of what is here, for the commands: vault_model's
-find_brain, is_brain, MEMORY_DIRS, PROJECTS_DIR and clock_day, errlog's
+find_brain, session_brain, is_brain, MEMORY_DIRS, PROJECTS_DIR and clock_day, errlog's
 brain_of, link_check's expected_of and status_of. A wall must not need the
 library and the library must not need the hooks, so the copies stay; a test
 holds them to the same answers (tests/test_walls.py).
@@ -121,10 +121,27 @@ def find_brain(start):
         here = parent
 
 
+ROOT_ENV = "BRAIN_ROOT"  # the brain of a session opened in no brain (vault_model.session_brain is the library's copy)
+
+
+def session_brain(start):
+    """The brain a session started at `start` works on: the nearest at or above it, else the one $BRAIN_ROOT
+    names when that is a brain, else None. So with BRAIN_ROOT set for every session, one opened in another
+    project still has its briefing, prompt recall and recall check, and its walls guard the brain."""
+    found = find_brain(start)
+    if found:
+        return found
+    named = os.environ.get(ROOT_ENV, "").strip()
+    return os.path.realpath(named) if named and is_brain(named) else None
+
+
 # Where the session started, and its brain: that folder itself when it is in none, which
 # is_brain then says, so the plugin can be enabled in projects that are not brains.
 START = os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
-ROOT = find_brain(START) or START
+ROOT = session_brain(START) or START
+# A session opened in another project, with its brain found through BRAIN_ROOT: its walls judge only
+# the calls that reach into the brain (reaches_brain), and leave the project's own files alone.
+AWAY = find_brain(START) is None and is_brain(ROOT)
 
 
 def fold(path):
@@ -264,15 +281,41 @@ def settle(verdicts):
     return 0
 
 
+# A shell command that runs the brain's own command, which works on $BRAIN_ROOT from any folder.
+BRAIN_COMMAND = re.compile(r"(?:^|[\s;&|(/])brain\s")
+
+
+def reaches_brain(data):
+    """For a session away from its brain (AWAY): whether this call reaches into it.
+
+    A file tool, when the file it names is in the brain by its real path. A shell command, when its shell
+    stands in the brain, it runs `brain`, or it names the brain's folder, as a full path or from ~. Best-effort
+    for the shell, as the walls are: a path built in a variable is not seen.
+    """
+    args = data.get("tool_input")
+    args = args if isinstance(args, dict) else {}
+    if data.get("tool_name") == "Bash":
+        command = fold(str(args.get("command", "")))
+        home = os.path.expanduser("~")
+        named = [ROOT] + (["~" + ROOT[len(home):]] if within(ROOT, home) else [])
+        return (within(shell_folder(data), ROOT) or bool(BRAIN_COMMAND.search(command))
+                or any(fold(name) in command for name in named))
+    path = str(args.get("file_path") or args.get("notebook_path") or "")
+    return bool(path) and within(full_path(path), ROOT)
+
+
 def call():
-    """The tool call on stdin, or None: not in a brain, or not a call that can be read."""
+    """The tool call on stdin, or None: not in a brain, a call away from the brain that does not reach it,
+    or not a call that can be read."""
     if not is_brain(ROOT):
         return None  # the plugin may be enabled in other projects
     try:
         data = json.load(sys.stdin)
     except ValueError:
         return None  # input it cannot read is not a reason to stop a write
-    return data if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return None
+    return None if AWAY and not reaches_brain(data) else data
 
 
 def main(*walls):

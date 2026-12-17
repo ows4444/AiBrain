@@ -15,6 +15,8 @@ HOOKS = os.path.join(ENGINE, "hooks")
 SCRIPTS = os.path.join(ENGINE, "lib")
 BRAIN = os.path.join(ENGINE, "bin", "brain")
 TODAY = datetime.date(2026, 10, 3)
+# A brain the owner set for every session would be found by every hook the tests start: none is, unless a test sets it.
+os.environ.pop("BRAIN_ROOT", None)
 
 
 def run_brain(root, *args, env=None, today=None, **kw):

@@ -98,6 +98,8 @@ KEYS = {
     "chats": ("chats", ["{tmp}/chats.json", "{tmp}/chats"], ["out", "short", "unknown", "written"]),
     "resume": ("resume", [], ["note", "text"]),
     "session": ("session", ["{tmp}/transcript.jsonl"], ["messages", "transcript"]),
+    "usage": ("usage", ["--config", "{tmp}/claude"], ["all", "config", "from", "growth", "memory", "not_covered",
+                                                     "projects", "prompt_recall", "recalls", "unread", "until"]),
     "forget": ("forget", ["cepeda-2006"], ["asset", "candidates", "citing", "episodes", "input", "other_inputs"]),
     "forget --yes": ("forget", ["cepeda-2006", "--yes"], [
         "asset", "candidates", "citing", "episodes", "input", "other_inputs", "removed"]),
