@@ -19,6 +19,12 @@ As in `ask`: every line names the page it came from, and nothing from outside
 the pages gets in without being labelled outside knowledge. A subject the
 pages do not cover gets one sentence saying so, not a brief.
 
+## Reads
+
+- the rows `brain recall` gives for the subject, its own page first, and a project's page; `brain introspect --people` for a person
+- of those, the pages that bear on the subject, their `read first` lines first
+- **Not** `senses/`, nor pages recall did not reach
+
 ## Workflow
 
 1. **Recall:** `brain recall "<the subject>"`; for a project in

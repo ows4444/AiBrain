@@ -6,7 +6,7 @@ edges, the adjacency, the inbound counts. One view of the graph asks for them ma
 """
 from itertools import combinations
 
-from vault_model import LINKED_TO_TYPES, RELATIONS, as_list, tokens
+from vault_model import LINKED_TO_TYPES, RELATIONS, SUPERSEDES, SUPERSEDING_TYPES, as_list, tokens
 from vault_tuning import Tuning
 
 # What vaultlib hands on to the commands. The rest is for the parts, which import it from here.
@@ -14,7 +14,7 @@ __all__ = ["GraphMixin", "verdicts"]
 
 # Pages that can be the same idea twice. Episodes are records of separate inputs,
 # decisions separate choices: two of those that look alike are not a merge.
-MERGEABLE_TYPES = ("concept", "entity", "insight")
+MERGEABLE_TYPES = ("concept", "entity", "insight", "procedure")
 
 
 def verdicts(orphan_rate, avg_degree, main_share, pages, tuning=None):
@@ -48,9 +48,17 @@ class GraphMixin:
                                              for p in self.knowledge})
 
     def linked_to(self):
-        """Pages something should link to: the denominator of the orphan rate."""
+        """Pages something should link to: the denominator of the orphan rate.
+
+        An episode sleep has not replayed is in its queue, and sleep is what links it. One it replayed
+        whose every candidate is still held (no page answers to the name) waits for a second source:
+        sleep left it so on purpose (CLAUDE.md > How memory forms), and nothing is missing yet.
+        """
+        def held(p):
+            return bool(p.candidates) and all(self.resolve(name) is None for name in p.candidates)
+
         return [p for p in self.knowledge if p.type in LINKED_TO_TYPES and not p.generated
-                and not (p.type == "episode" and not p.consolidated)]
+                and not (p.type == "episode" and (not p.consolidated or held(p)))]
 
     def orphans(self):
         inbound = self.inbound()
@@ -206,9 +214,10 @@ class GraphMixin:
         return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
 
     def _typed(self):
-        """(every typed link that resolves, {page: the pages that say they contradict it}), read once per Vault."""
+        """(every typed link that resolves, {page: the pages that say they contradict it},
+        {page: the pages that say they supersede it}), read once per Vault."""
         def read():
-            out, against = set(), {}
+            out, against, replaced = set(), {}, {}
             for p in self.knowledge:
                 for rel, target in p.relations:
                     dest = self.resolve(target)
@@ -216,7 +225,9 @@ class GraphMixin:
                         out.add((p, rel, dest))
                         if rel == "contradicts":
                             against.setdefault(dest, set()).add(p)
-            return frozenset(out), against
+                        elif rel == SUPERSEDES:
+                            replaced.setdefault(dest, set()).add(p)
+            return frozenset(out), against, replaced
         return self.kept("typed_edges", read)
 
     def typed_edges(self):
@@ -226,6 +237,52 @@ class GraphMixin:
     def contradicted_by(self, page):
         """The pages whose typed link says they contradict this one: none, for most pages."""
         return self._typed()[1].get(page, frozenset())
+
+    def superseded_by(self, page):
+        """The pages whose typed link says they take this one's place: none, for most pages."""
+        return self._typed()[2].get(page, frozenset())
+
+    def newest(self, page):
+        """The page that stands in this one's place at the end of its `supersedes` links; None when none does.
+
+        Followed one page at a time, the first of two by name when two claim it (`brain check` lists that),
+        and stopped where a loop would come back round (listed too): a broken chain still names a page.
+        """
+        seen, at = {page}, page
+        while self.superseded_by(at):
+            nxt = min(self.superseded_by(at), key=lambda p: p.rel)
+            if nxt in seen:
+                break
+            seen.add(nxt)
+            at = nxt
+        return None if at is page else at
+
+    def supersede_problems(self):
+        """What breaks the rule of `supersedes::`: a decision or an episode replaces one of its own kind, once, in no loop."""
+        out = []
+        for p, rel, dest in sorted(self.typed_edges(), key=lambda e: (e[0].rel, e[2].rel)):
+            if rel != SUPERSEDES:
+                continue
+            if p.type not in SUPERSEDING_TYPES:
+                out.append(f"{p.rel}: (supersedes:: [[{dest.stem}]]) is on a {p.type}; only a decision or an episode "
+                           "replaces another")
+            elif dest.type != p.type:
+                out.append(f"{p.rel}: (supersedes:: [[{dest.stem}]]) names a {dest.type}; a {p.type} replaces a "
+                           f"{p.type}")
+        for old, new in sorted(self._typed()[2].items(), key=lambda kv: kv[0].rel):
+            if len(new) > 1:
+                out.append(f"{old.rel}: superseded by {len(new)} pages ({', '.join(sorted(p.rel for p in new))}); "
+                           "the newest of them supersedes the others")
+            at, seen = old, [old]
+            while self.superseded_by(at):
+                at = min(self.superseded_by(at), key=lambda p: p.rel)
+                if at is old:
+                    out.append(f"{old.rel}: its supersedes:: links come back to it ({' -> '.join(p.stem for p in seen)})")
+                    break
+                if at in seen:
+                    break  # a loop further on, listed from its own pages
+                seen.append(at)
+        return out
 
     def near_duplicates(self, threshold=None):
         """(a, b, score, why) for same-type pages that may be one idea twice: merge candidates.

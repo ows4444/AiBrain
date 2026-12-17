@@ -25,7 +25,8 @@ from collections import Counter
 
 from vault_cache import TermCache
 from vault_events import is_rehearsal_pass
-from vault_model import QUESTION, RELATIONS, SECTION, as_list, prose, tokens
+from timeref import listing, window
+from vault_model import QUESTION, RELATIONS, SECTION, STOP_WORDS, as_list, prose, tokens
 
 # What vaultlib hands on to the commands. The rest is for the parts, which import it from here.
 __all__ = ["RetrievalMixin", "rarity_of"]
@@ -51,6 +52,10 @@ def field_text(page, field):
     if field == "summary":
         return page.summary or ""
     return prose(page.body)
+
+
+DATED_TYPES = ("episode", "decision")  # the pages a time in a question picks out: they say what happened when
+REPLACED_MARGIN = 0.0001  # how far above the page it replaces a newer page ranks: just above, and no further
 
 
 class RetrievalMixin:
@@ -426,30 +431,45 @@ class RetrievalMixin:
         the activation that reached it, lifted by each rehearsal level the
         owner holds (strength_lift) and, in a brain that sets use_lift, by
         its own recalls (lift_from_use).
-        flags: named (the question is this page's name), disputed, contradicted,
+        flags: named (the question is this page's name), disputed, unverified (its
+        source was not read in full, as an image read by OCR: say so), contradicted,
         stale (a concept or insight not updated in stale_days: ask whether it
-        still holds), generated (/explore), dormant.
+        still holds), generated (/explore), dormant, replaced (a newer page says it
+        supersedes this one: it is brought in, ranks just above, and is `replaced_by`).
         against: the pages whose typed link says they contradict this one, whether or
         not they are among the rows: an answer from a contradicted page reads both.
         section: the part of the page to read first, when one stands out (best_sections).
+
+        A question that names a time (time_window: "last week", "in March") in which episodes or
+        decisions came into the brain (time_read) flags those pages `dated` and lifts each by time_boost
+        wherever recall reaches it. A question that asks only what came in then (timeref.listing: "what
+        did I read last week") is not searched by its words: those pages seed the spread at time_seed,
+        and it does not abstain. Any other question is searched as it was asked, words and time
+        phrase alike, so a time that is part of the topic ("why do I lose what I learned last week")
+        moves only the dated pages it reaches. A time in which nothing came in changes nothing.
         """
         t = self.tuning
         # Before anything is searched: a project that is not there is refused, whatever the question's words reach.
         focus = self.resolve(project) if project else None
         if project and (focus is None or focus.type != "project"):
             raise ValueError(f"no project named {project} in prefrontal/")
+        read = self.time_read(query, dormant)
+        dated = read[1] if read else set()
+        listed = bool(read) and listing(query, read[0][2], STOP_WORDS)  # what came in then, and nothing else
         wordings = [query, *also]
-        asked = self.search(query, limit=1, dormant=dormant)
-        if abstain and (not asked or self.coverage(query, asked[0][0], dormant=dormant) < t.min_coverage):
+        asked = [] if listed else self.search(query, limit=1, dormant=dormant)
+        if not listed and abstain and (not asked or self.coverage(query, asked[0][0], dormant=dormant) < t.min_coverage):
             return []
         summed = {}  # with no other wording: the question's own scores, as `search` gives them
-        for wording, share in [(query, 1.0), *((other, 1 / len(also)) for other in also)]:
+        for wording, share in [(query, 1.0), *((other, 1 / len(also)) for other in also)] if not listed else ():
             for p, s in self.search(wording, limit=None, dormant=dormant):
                 summed[p] = summed.get(p, 0.0) + s * share
         named = self.named_by(query)
         hits = sorted(summed.items(), key=lambda kv: (-kv[1], kv[0].rel))
         hits = hits[:t.seed_limit] + [hit for hit in hits[t.seed_limit:] if hit[0] in named]
         seeds = {p: s / hits[0][1] for p, s in hits}
+        if listed:  # the question asks what came in then: the pages of its time are the answer
+            seeds.update((p, t.time_seed) for p in dated)
         if focus and seeds:
             for p in self.links_from(focus):
                 if p.is_system:
@@ -458,32 +478,70 @@ class RetrievalMixin:
         if not seeds:
             return []
         activation, via = self.activate(seeds, hops=hops)
-        rows, faded = [], set(self.dormant_pages)
-        for p, a in activation.items():
-            score = a * (1 + t.strength_lift * self.strength(p) + self.lift_from_use(p))
-            seed, hop = via.get(p, (p, 0))
+        faded = set(self.dormant_pages)
+
+        def row(p, score, seed, hop):
             flags = [f for f, on in (
                 ("named", p in named),
                 ("disputed", "disputed" in as_list(p.fields.get("tags"))),
+                ("unverified", "unverified" in as_list(p.fields.get("tags"))),
                 ("contradicted", bool(self.contradicted_by(p))),
-                ("stale", p.type in ("concept", "insight") and p.updated
+                ("stale", p.type in ("concept", "insight", "procedure") and p.updated
                  and (self.today - p.updated).days > t.stale_days),
                 ("generated", p.generated),
                 ("dormant", p in faded),
+                ("dated", p in dated),
             ) if on]
-            rows.append({"page": p, "score": round(score, 4), "seed": hop == 0, "hop": hop,
-                         "from": seed, "flags": flags,
-                         "against": sorted(self.contradicted_by(p), key=lambda q: q.rel)})
+            score *= 1 + t.time_boost if p in dated else 1
+            return {"page": p, "score": round(score, 4), "seed": hop == 0, "hop": hop, "from": seed, "flags": flags,
+                    "against": sorted(self.contradicted_by(p), key=lambda q: q.rel), "replaced_by": None}
+
+        rows = []
+        for p, a in activation.items():
+            seed, hop = via.get(p, (p, 0))
+            rows.append(row(p, a * (1 + t.strength_lift * self.strength(p) + self.lift_from_use(p)), seed, hop))
+        # A page a newer one supersedes: flagged `replaced`, and the newest page of its chain is brought in, if it
+        # was not reached, and ranks just above it. An answer then reads what holds now first, and the old one
+        # as what it took the place of.
+        leads = set()  # pages that come first as the page they replace would: the newest of a named page
+        for r in list(rows):
+            newest = self.newest(r["page"])
+            if newest is None:
+                continue
+            r["flags"].append("replaced")
+            r["replaced_by"] = newest
+            kept = next((x for x in rows if x["page"] is newest), None)
+            if kept is None:
+                kept = row(newest, 0.0, r["page"], r["hop"] + 1)  # reached from the page it replaces
+                rows.append(kept)
+            kept["score"] = max(kept["score"], round(r["score"] + REPLACED_MARGIN, 4))
+            if "named" in r["flags"]:
+                leads.add(newest)
         best = max(r["score"] for r in rows)
-        rows = [r for r in rows if r["score"] >= floor * best or "named" in r["flags"]]
+        rows = [r for r in rows if r["score"] >= floor * best or "named" in r["flags"] or r["page"] in leads]
         if types:
             rows = [r for r in rows if r["page"].type in types]
-        rows = sorted(rows, key=lambda r: ("named" not in r["flags"], -r["score"], r["page"].rel))[:limit]
+        rows = sorted(rows, key=lambda r: ("named" not in r["flags"] and r["page"] not in leads, -r["score"],
+                                           r["page"].rel))[:limit]
         sections = self.best_sections(" ".join(wordings), [r["page"] for r in rows], dormant)
         for r in rows:
             r["confidence"] = None if "dormant" in r["flags"] else self.confidence(r["page"])
             r["section"] = sections[r["page"]]
         return rows
+
+    def time_window(self, query):
+        """(first day, last day, the words read) for the time the question names; None when it names none (timeref)."""
+        return window(query, self.today)
+
+    def time_read(self, query, dormant=False):
+        """(the window, {the episodes and decisions that came into the brain in it}) when recall reads the question's
+        time; None when it names none, nothing came in then, or time_seed and time_boost are both 0 (switched off)."""
+        found = self.time_window(query)
+        if found is None or not (self.tuning.time_seed or self.tuning.time_boost):
+            return None
+        pool = self.knowledge + (self.dormant_pages if dormant else [])
+        dated = {p for p in pool if p.type in DATED_TYPES and p.came and found[0] <= p.came <= found[1]}
+        return (found, dated) if dated else None
 
     def prompt_recall(self, prompt):
         """(rows, why) for a prompt nobody asked to recall on: [(page, summary)] or [] and the reason.
@@ -605,7 +663,7 @@ class RetrievalMixin:
         than a shared hub), plus the co-recall weight of the pair. Proposals for
         /sleep stage 2; a link the owner would not agree with is noise.
         """
-        kinds = ("concept", "entity", "insight")
+        kinds = ("concept", "entity", "insight", "procedure")
         adj = self.neighbours()
         hebb = self.edge_weights()
         scores = {}

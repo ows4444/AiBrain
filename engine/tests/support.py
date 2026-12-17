@@ -17,9 +17,16 @@ BRAIN = os.path.join(ENGINE, "bin", "brain")
 TODAY = datetime.date(2026, 10, 3)
 
 
-def run_brain(root, *args, env=None, **kw):
-    """`brain ARGS` on the brain at `root` (None: a command that needs none), in a process of its own."""
-    env = {k: v for k, v in (os.environ if env is None else env).items() if k != "BRAIN_ROOT"}
+def run_brain(root, *args, env=None, today=None, **kw):
+    """`brain ARGS` on the brain at `root` (None: a command that needs none), in a process of its own.
+
+    The process reads the machine's clock unless `today` is given (a date: BRAIN_TODAY). A test whose
+    pages are dated with ago() and whose answer depends on their age gives today=TODAY, or it fails
+    once the calendar has moved far enough past TODAY.
+    """
+    env = {k: v for k, v in (os.environ if env is None else env).items() if k not in ("BRAIN_ROOT", "BRAIN_TODAY")}
+    if today is not None:
+        env["BRAIN_TODAY"] = today.isoformat()
     if root is not None:
         env["BRAIN_ROOT"] = root
     return subprocess.run([sys.executable, BRAIN, *args], capture_output=True, text=True, env=env, **kw)

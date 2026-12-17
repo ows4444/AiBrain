@@ -14,7 +14,3 @@ cannot be undone, can never be allowed here: `brain check` fails on such a
 line. To take a leave back, remove the line.
 
 ## Allowed
-
-- work (carry out the reminders that name an action, since 2026-10-11)
-- index (keep the index listing current, since 2026-10-11)
-- snapshot (a line of metrics each week, so health has a trend; since 2026-10-14)

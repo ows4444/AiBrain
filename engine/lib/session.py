@@ -74,6 +74,13 @@ def owner_messages(path):
     return out
 
 
+def says_enough(messages, tuning):
+    """Whether what the owner typed is enough to keep as a note (hooks/capture_session.py): at least
+    capture_min_messages messages and capture_min_chars characters. A session opened to look at one thing is none."""
+    return (len(messages) >= tuning.capture_min_messages
+            and sum(len(m["text"]) for m in messages) >= tuning.capture_min_chars)
+
+
 def arguments(ap):
     ap.add_argument("transcript", nargs="?")
 

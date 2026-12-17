@@ -1,11 +1,12 @@
 """The page contract: what breaks CLAUDE.md > Page contracts in one page's text.
 
 The rules themselves are vocabulary and live in vault_model: the field registry, the
-statuses, the claim tags, the limits on a summary and on tags. Three system pages have
+statuses, the claim tags, the limits on a summary and on tags. Four system pages have
 lines of their own, and each is checked by the module that reads it: a threshold that is
 none (vault_tuning), a reminder that cannot fire (vault_intentions), an action no line can
-allow (vault_policy). Those modules take names from vault_model, so the check that calls
-all three stands here, above them, and vault_model imports none of them.
+allow (vault_policy), a phrase too short or repeated to keep out (vault_keep_out). Those
+modules take names from vault_model, so the check that calls all four stands here, above
+them, and vault_model imports none of them.
 
 Nothing here walks the brain: a page's text is handed in. Vault.schema_problems holds
 every page against it, the page hook the one being written. The character page is no
@@ -13,6 +14,7 @@ memory page and has no frontmatter: vault_tuning.character_problems reads its tr
 """
 from names import slug
 from vault_intentions import intention_problems
+from vault_keep_out import keep_out_problems
 from vault_model import (ANSWER_MAX, CLAIM_SECTIONS, CLAIM_TAGS, DATE, DECISION_STATUSES, FIELDS, FILE_NAME, LINK,
                          MAX_ANSWERS, MAX_TAGS, OUTCOMES, OWNER_SAW, PAGE_TYPES, PROBABILITY_TAGS, PROJECT_FIELDS,
                          REQUIRED_FIELDS, STATUSES, SUMMARY_BODY_WORDS, SUMMARY_MAX, SYSTEM_PATHS, SYSTEM_TYPES,
@@ -63,9 +65,9 @@ def schema_problems(text, vocabulary=None, page_type=None, stem=None, rel=None):
     kind = fields.get("type", "")
     if system_type_at(kind, rel):
         # The system pages with lines of their own: a threshold that is none, a reminder that cannot fire, an
-        # action no line can allow. Any other system page has no contract to break.
-        return {"tuning": tuning_problems, "intentions": intention_problems,
-                "policy": policy_problems}.get(kind, lambda _: [])(body)
+        # action no line can allow, a phrase that cannot be kept out. Any other system page has no contract to break.
+        return {"tuning": tuning_problems, "intentions": intention_problems, "policy": policy_problems,
+                "keep-out": keep_out_problems}.get(kind, lambda _: [])(body)
     if kind in SYSTEM_TYPES:
         where = SYSTEM_PATHS.get(kind, "prefrontal/<name>/CLAUDE.md, where the folder sets it")
         return [f"type '{kind}' belongs only to {where}; a memory page here is one of {', '.join(PAGE_TYPES)}"]
@@ -76,8 +78,8 @@ def schema_problems(text, vocabulary=None, page_type=None, stem=None, rel=None):
     if isinstance(fields.get("title"), list):
         problems.append("'title' reads as a list: quote it if it starts with '['")
     problems += check_fields(fields, FIELDS)
-    if kind == "concept" and fields.get("status") not in STATUSES:
-        problems.append(f"concept 'status' must be one of {', '.join(STATUSES)}")
+    if kind in ("concept", "procedure") and fields.get("status") not in STATUSES:
+        problems.append(f"{kind} 'status' must be one of {', '.join(STATUSES)}")
     if kind == "decision":
         problems += decision_problems(fields)
         if fields.get("status") in ("decided", "reviewed"):  # an open one is still being framed

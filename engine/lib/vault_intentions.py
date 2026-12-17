@@ -225,8 +225,9 @@ def read_do(when):
     for step in steps:
         for name, tiers, what in ((step["do"], (READS, CHANGES), "can be done with nobody there"),
                                   (step["until"], (READS,), "only reads")):
-            if name is not None and (name not in ACTIONS or ACTIONS[name].tier not in tiers):
-                near = closest(name, [n for n, a in ACTIONS.items() if a.tier in tiers])
+            if name is not None and (name not in ACTIONS or ACTIONS[name].tier not in tiers
+                                     or ACTIONS[name].command is None):
+                near = closest(name, [n for n, a in ACTIONS.items() if a.tier in tiers and a.command is not None])
                 return rest, [], f"`{name}` is no action that {what}{near}; `brain act` lists them"
     return rest, steps, None
 

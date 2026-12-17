@@ -24,13 +24,14 @@ because an import broke. The error log is the one thing borrowed from there,
 inside a guard, since a log that cannot be written is no reason to fail.
 
 lib/ keeps its own copies of what is here, for the commands: vault_model's
-find_brain, is_brain, MEMORY_DIRS and PROJECTS_DIR, errlog's
+find_brain, is_brain, MEMORY_DIRS, PROJECTS_DIR and clock_day, errlog's
 brain_of, link_check's expected_of and status_of. A wall must not need the
 library and the library must not need the hooks, so the copies stay; a test
 holds them to the same answers (tests/test_walls.py).
 """
 import collections
 import contextlib
+import datetime
 import json
 import os
 import re
@@ -42,6 +43,7 @@ MEMORY_DIRS = ("cortex", "hippocampus")  # a folder holding both is a brain
 PROJECTS_DIR = "prefrontal"
 CHARACTER_FILE = "CHARACTER.md"  # at the brain's root; its `## Traits` are checked, its prose is the owner's
 WRITES = ("Write", "Edit", "MultiEdit")
+CLOCK_ENV = "BRAIN_TODAY"  # the day taken as today, for tests (vault_model.clock is the library's copy)
 FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---", re.S)
 # Quotes are legal YAML and the schema check strips them, so a wall must too.
 STATUS = re.compile(r"^status:\s*[\"']?(\w+)", re.M)
@@ -86,6 +88,17 @@ TAIL_BYTES = 4_000_000
 # block: the call is refused. ask: the owner is asked. `kind` is the rule that refused, for
 # the error log (None: nothing more to log); `detail` is what the log keeps, when it is not the message.
 Verdict = collections.namedtuple("Verdict", "decision source kind message detail")
+
+
+def clock_day():
+    """Today's date: the machine's, or the day BRAIN_TODAY names (YYYY-MM-DD); refused if it is no such day."""
+    day = os.environ.get(CLOCK_ENV, "").strip()
+    if not day:
+        return datetime.date.today()
+    try:
+        return datetime.date.fromisoformat(day)
+    except ValueError:
+        raise ValueError(f"{CLOCK_ENV}={day!r} is not a day written YYYY-MM-DD") from None
 
 
 def is_brain(root):

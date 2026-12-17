@@ -21,6 +21,11 @@ An exploration is a hypothesis, not a memory. Its episode is marked
 toward the concept bar. Every claim names its basis: a page here, outside
 knowledge (labelled), or speculation (labelled).
 
+## Reads
+
+- the concept and the pages one link from it, starting from `hippocampus/index.md`; pages of a field it is carried into
+- **Not** `senses/`: what a page does not hold is labelled outside knowledge or speculation
+
 ## Workflow
 
 1. **Read the concept** and everything one hop from it, starting from

@@ -17,9 +17,9 @@ import unicodedata
 # The vocabulary is all for use: vaultlib hands on every name defined here.
 __all__ = [
     "LINK", "FRONTMATTER", "BLOCK_ITEM", "FILE_NAME", "FENCE", "INLINE_CODE", "DATE", "LOG_LINE", "CANDIDATES",
-    "GAPS", "TYPED_LINK", "SECTION", "CLAIM", "OWNER_SAW", "MEMORY_DIRS", "PAGE_TYPES", "TYPE_FOLDERS",
+    "GAPS", "LIMITS", "TYPED_LINK", "SECTION", "CLAIM", "OWNER_SAW", "MEMORY_DIRS", "PAGE_TYPES", "TYPE_FOLDERS",
     "PROJECTS_DIR", "DORMANT_DIR", "SYSTEM_TYPES", "SYSTEM_PATHS", "STATUSES", "DECISION_STATUSES", "OUTCOMES",
-    "GENERATED", "RELATIONS", "CLAIM_TAGS", "CLAIM_SECTIONS", "CLAIM_RESULTS", "PROBABILITY_TAGS", "MAX_TAGS",
+    "GENERATED", "RELATIONS", "SUPERSEDES", "SUPERSEDING_TYPES", "CLAIM_TAGS", "CLAIM_SECTIONS", "CLAIM_RESULTS", "PROBABILITY_TAGS", "MAX_TAGS",
     "SUMMARY_MAX", "SUMMARY_BODY_WORDS", "MAX_ANSWERS", "ANSWER_MAX", "LOG_PATH", "FIELDS", "PROJECT_STATUSES",
     "PROJECT_FIELDS", "REQUIRED_FIELDS", "PRIVATE_FIELDS", "OPS", "SALIENT", "OWNER_FILE", "CHARACTER_FILE",
     "GOAL_LINE", "END", "REHEARSED_TYPES", "LINKED_TO_TYPES", "FADE_IGNORES_LINKS_FROM", "STUB_TYPES", "QUESTION",
@@ -27,7 +27,8 @@ __all__ = [
     "parse_frontmatter", "as_list", "prose", "links_in", "candidate_notes", "candidates_in", "same_idea",
     "system_type_at", "claims_in", "relations_in", "parse_date", "owner_file", "owner_text", "under_title",
     "character_text", "character_lines", "owner_goals", "salience_level", "stem", "spelled", "tokens",
-    "tag_vocabulary",
+    "tag_vocabulary", "CLOCK_ENV", "clock", "clock_day", "VERDICT", "RATINGS", "QUESTION_SET", "EVAL_LAST",
+    "PLAN_HEADING", "PLAN_STEP", "STEP_ID", "CHECK_KINDS", "CHECK_LINE", "plan_in", "plan_problems",
 ]
 
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
@@ -43,6 +44,35 @@ DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 LOG_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2})(?: ((?:[01]\d|2[0-3]):[0-5]\d))? (\S+)\s(.*)$")
 
 
+# The day the engine takes as today, when set: YYYY-MM-DD. For tests, which pin a day of their own and
+# run the `brain` command in a process of its own; without it that process reads the machine's clock,
+# and a fixture written "30 days ago" ages as the calendar moves. hooks/shared.py keeps a copy.
+CLOCK_ENV = "BRAIN_TODAY"
+
+
+def clock():
+    """The moment it is: the machine's, or, when BRAIN_TODAY names a day, that day at the machine's time of day.
+
+    Every page date, log line and due judgement reads the time from here, so one setting moves them
+    together. A value that is no YYYY-MM-DD date is refused, never read as the clock: a test that set
+    it wrongly would otherwise pass on whatever day it ran.
+    """
+    real = datetime.datetime.now()
+    day = os.environ.get(CLOCK_ENV, "").strip()
+    if not day:
+        return real
+    try:
+        fixed = datetime.date.fromisoformat(day)
+    except ValueError:
+        raise ValueError(f"{CLOCK_ENV}={day!r} is not a day written YYYY-MM-DD") from None
+    return datetime.datetime.combine(fixed, real.time())
+
+
+def clock_day():
+    """Today's date, as clock() has it."""
+    return clock().date()
+
+
 def section(heading):
     """A pattern for the text under one `## ` heading of a page, up to the next heading of its level."""
     return re.compile(rf"^## {heading}\s*\n(.*?)(?=^## |\Z)", re.S | re.M)
@@ -50,6 +80,9 @@ def section(heading):
 
 CANDIDATES = section("Candidates")
 GAPS = section("Gaps")
+# A concept's limits as its own sources state them: hedges, conditions, exceptions. What other
+# sources say against it is `## What argues against it`; this is what the same sources hold back.
+LIMITS = section("Where it stops")
 # A typed link states how one page bears on another: `(supports:: [[Page]])`.
 TYPED_LINK = re.compile(r"\(([\w-]+)::\s*\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]\)")
 SECTION = re.compile(r"^## (.+?)[ \t]*\n(.*?)(?=^## |\Z)", re.S | re.M)
@@ -62,10 +95,10 @@ OWNER_SAW = re.compile(r"\(owner, \d{4}-\d{2}-\d{2}\)")
 # Long-term memory lives in cortex/; the hippocampus holds the index, the log
 # and metrics, which point at memories but are not memories themselves.
 MEMORY_DIRS = ("cortex", "hippocampus")
-PAGE_TYPES = ("episode", "concept", "entity", "insight", "decision")
+PAGE_TYPES = ("episode", "concept", "entity", "insight", "decision", "procedure")
 # The folder of cortex/ a page of each type lives in: `brain new` writes it there, `brain restore` brings it back.
 TYPE_FOLDERS = {"episode": "episodes", "concept": "concepts", "entity": "entities", "insight": "insights",
-                "decision": "decisions"}
+                "decision": "decisions", "procedure": "procedures"}
 # Working memory: each prefrontal/<name>/CLAUDE.md is a project page named
 # <name>. Its links count (they keep what it depends on from fading, and are
 # checked like any link), but it is not long-term memory, so it stays out of
@@ -74,7 +107,8 @@ PROJECTS_DIR = "prefrontal"
 # Faded pages: out of the index and the graph, but an episode that named one
 # still does, so a link to a dormant page is a known state, not a broken link.
 DORMANT_DIR = "dormant"
-SYSTEM_TYPES = ("index", "log", "metrics", "fingerprints", "intentions", "tuning", "policy", "project")
+SYSTEM_TYPES = ("index", "log", "metrics", "fingerprints", "intentions", "tuning", "policy", "keep-out", "agents",
+                "project")
 # A system type names one fixed file. Declared anywhere else it would exempt a
 # memory page from every check, so there it is a schema problem, and the page
 # is treated as an ordinary (untyped) page. Projects get theirs from their folder.
@@ -86,6 +120,8 @@ SYSTEM_PATHS = {
     "intentions": "hippocampus/intentions.md",
     "tuning": "hippocampus/tuning.md",
     "policy": "hippocampus/policy.md",
+    "keep-out": "hippocampus/keep-out.md",
+    "agents": "hippocampus/agents.md",
 }
 
 
@@ -101,7 +137,12 @@ DECISION_STATUSES = ("open", "decided", "reviewed")
 OUTCOMES = ("as-expected", "better", "worse", "mixed")
 # An episode the brain wrote itself (/explore) rather than encoded from input.
 GENERATED = "generated"
-RELATIONS = ("supports", "contradicts", "extends", "part-of", "applies")
+RELATIONS = ("supports", "contradicts", "extends", "part-of", "applies", "supersedes")
+# A newer page that takes the place of an older one of its kind says so, `(supersedes:: [[old]])`: recall puts
+# it first and flags the old one `replaced`. Only these types carry it (the owner's answer, 2026-12-16): a
+# changed decision, a newer source. Concepts and insights have their own ways (disputed, /maintain merge).
+SUPERSEDES = "supersedes"
+SUPERSEDING_TYPES = ("decision", "episode")
 # What each line of a decision's reasoning is, so evidence and guesses stay
 # apart: an observation cites a page (or the owner, dated); the rest are the
 # owner's reading, guesses and the choice itself.
@@ -141,7 +182,7 @@ FIELDS = {
     "aliases":       dict(),
     "answers":       dict(private=True),
     "tags":          dict(private=True),
-    "status":        dict(on=("concept", "decision"), private=True),
+    "status":        dict(on=("concept", "decision", "procedure"), private=True),
     "input":         dict(on=("episode",), private=True),
     "url":           dict(),
     "author":        dict(),
@@ -174,7 +215,17 @@ PRIVATE_FIELDS = frozenset(k for k, f in FIELDS.items() if f.get("private"))
 # Operations a log line may record (CLAUDE.md > Log). `recall` lines are what
 # strengthen pages; `engine` records changes to the engine itself.
 OPS = ("ingest", "recall", "sleep", "explore", "decide", "review", "write", "focus",
-       "maintain", "health", "guard", "rehearse", "rollback", "owner", "engine", "remind", "forget", "act")
+       "maintain", "health", "guard", "rehearse", "rollback", "owner", "engine", "remind", "forget", "act", "critic",
+       "rate")
+# What a `rate` line says of an answer the owner judged (`rate bad <question>`): it was wrong, or it left out
+# what a page holds. Either way the question joins the owner's own question set, expecting the pages named.
+RATINGS = ("bad", "missing")
+QUESTION_SET = os.path.join("motor", "eval-questions.json")  # the owner's own question set (`brain eval --questions`)
+# The last `brain eval` on a brain's own questions, against its baseline: what the digest says when a number fell.
+# A cache, not the brain's record: lose it and the digest knows of no run until the next.
+EVAL_LAST = os.path.join(".cache", "eval-last.json")
+# The critic's verdict on a run, after the arrow of its `critic` line: the run is named by its own log line.
+VERDICT = re.compile(r"(pass|fail: ([1-9]\d*) defects?)")
 
 # Graded salience: `salience: 1-5` (`high` is 5). From SALIENT up, a page never
 # fades and one episode is enough for a concept, as `high` always was; below it,
@@ -195,17 +246,17 @@ GOAL_LINE = re.compile(r"^[-*]\s+(.+?)(?:\s+by\s+(\d{4}-\d{2}-\d{2}))?\s*(?:->\s
 END = re.compile(r"\s*\((done|dropped)(?:\s+(\d{4}-\d{2}-\d{2}))?(?:\s*:\s*([^)]*?))?\s*\)", re.I)
 # A goal one more than goal_stale_days past its date stops protecting its pages until it is closed
 # or re-dated, so purpose cannot silently grow forever.
-REHEARSED_TYPES = ("concept", "insight")
+REHEARSED_TYPES = ("concept", "insight", "procedure")
 # Pages something should link *to*. Decisions and /explore episodes are
 # records: they link out to what they used, and nothing is expected to link
 # back, so they are never orphans or stubs. Unconsolidated episodes are in the
 # sleep queue, and sleep is what links them.
-LINKED_TO_TYPES = ("concept", "entity", "insight", "episode")
+LINKED_TO_TYPES = ("concept", "entity", "insight", "episode", "procedure")
 # Sleep links every episode to the pages it supports, so a link from an
 # episode says where a page came from, not that anything still uses it: it
 # does not keep a page from fading.
 FADE_IGNORES_LINKS_FROM = ("episode",)
-STUB_TYPES = ("concept", "entity", "insight")
+STUB_TYPES = ("concept", "entity", "insight", "procedure")
 # What reads as a question, for recall on every prompt (the prompt_recall hook).
 QUESTION = re.compile(r"\?\s*$|^\s*(?:what|why|how|which|who|whom|whose|when|where|does|do|did|is|are|was|were|can|"
                       r"could|should|would|will|has|have|explain|tell me|remind me)\b", re.I)
@@ -319,6 +370,70 @@ def system_type_at(kind, rel):
     if kind not in SYSTEM_PATHS:
         return False
     return rel is None or rel.replace(os.sep, "/") == SYSTEM_PATHS[kind]
+
+
+# A project's plan (motor/spec-plan-steps.md): `## Plan`, with the day it started when the heading gives one; under
+# it each top-level `- [ ] what ^id` line is a step (`- [x]` closed), and the indented `- kind: argument` lines
+# under a step are its checks. The id is the line's last word: `^`, then lowercase letters, digits and hyphens.
+PLAN_HEADING = re.compile(r"^## Plan(?:[ \t]+(\d{4}-\d{2}-\d{2}))?[ \t]*$")
+PLAN_STEP = re.compile(r"^[-*][ \t]+\[([ xX])\][ \t]+(.*?)[ \t]*$")
+STEP_ID = re.compile(r"(?:^|[ \t])\^([a-z0-9][a-z0-9-]*)$")
+CHECK_KINDS = ("exists", "contains", "commit", "status")
+CHECK_LINE = re.compile(rf"^[ \t]+[-*][ \t]+({'|'.join(CHECK_KINDS)}):[ \t]*(.*?)[ \t]*$")
+
+
+def plan_in(text):
+    """(the day the plan started or None, [{id, text, done, checks, line}]) of a project page's `## Plan`.
+
+    `text` is the whole page, so `line` is the step's line as an editor numbers it. `id` is None
+    for a step that has none; `checks` is [(kind, argument)] in page order. A checkbox outside
+    `## Plan`, an indented one, and any box in a fenced block are not steps. A check line belongs
+    to the step right above it; a top-level line that is no step ends that step's checks.
+    """
+    start, steps, inside, fence, step = None, [], False, None, None
+    for number, line in enumerate(text.splitlines(), 1):
+        if fence:
+            fence = None if line.startswith(fence) else fence
+            continue
+        if line.startswith(("```", "~~~")):
+            fence = line[:3]
+            continue
+        if line.startswith("## "):
+            heading = PLAN_HEADING.match(line)
+            inside = bool(heading)
+            if heading and start is None:
+                start = parse_date(heading.group(1) or "")
+            step = None
+            continue
+        if not inside or not line.strip():
+            continue
+        box = PLAN_STEP.match(line)
+        if box:
+            named = STEP_ID.search(box.group(2))
+            step = {"id": named.group(1) if named else None,
+                    "text": box.group(2)[:named.start()].strip() if named else box.group(2),
+                    "done": box.group(1) != " ", "checks": [], "line": number}
+            steps.append(step)
+            continue
+        check = CHECK_LINE.match(line)
+        if check and step is not None:
+            step["checks"].append((check.group(1), check.group(2)))
+        elif line[0] not in " \t":
+            step = None
+    return start, steps
+
+
+def plan_problems(steps):
+    """What keeps steps from being named: a step with no id, and an id two steps share. Each says its line."""
+    out = [f"line {s['line']}: a step with no id (end it with ^ and a name in lowercase, such as ^outline): {s['text']}"
+           for s in steps if s["id"] is None]
+    lines = {}
+    for s in steps:
+        if s["id"] is not None:
+            lines.setdefault(s["id"], []).append(s["line"])
+    out += [f"^{name}: {len(at)} steps share it (lines {', '.join(map(str, at))})"
+            for name, at in lines.items() if len(at) > 1]
+    return out
 
 
 def claims_in(body):

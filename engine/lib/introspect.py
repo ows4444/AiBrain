@@ -24,8 +24,10 @@ are the defaults, and the text prints the brain's own.
              error); and how encoding is doing: links an episode makes on
              average, and how many held ideas two sources or more name
   --due      concept and insight pages due for rehearsal on the spaced-retrieval
-             schedule: pages the owner's goals depend on first, then the more
-             salient, then those most often missed (shown from 3 rehearsals)
+             schedule: pages the owner's goals depend on first, then the ones
+             the owner keeps missing, then the more salient, then those most
+             often missed (shown from 3 rehearsals); and, due or not, the pages
+             missed in at least half of 3 or more rehearsals
   --decisions  decisions due for an outcome review, open decisions, how
              reviewed ones turned out against what was expected, and for each
              decision in force: its `revisit_if` line, its claims by tag (a
@@ -368,6 +370,7 @@ VIEWS = {
     "encoding": _encoding,
     "due": lambda r: [p.rel for p in r["_due"]],
     "risk": _risk,
+    "missed_often": lambda r: [{"page": p.rel, "misses": m, "attempts": n} for p, m, n in r.vault.missed_often()],
     "decisions": _decisions,
     "intentions": _intentions,
     "dormant": lambda r: [p.rel for p in r.vault.dormant_candidates()],
@@ -395,7 +398,7 @@ SUMMARY = ("pages", "by_type", "links", "avg_degree", "orphan_rate", "components
 # What each flag adds to the summary. --goals and --projects print views the summary already holds.
 FLAG_VIEWS = {
     "queue": ("queue", "candidates", "candidate_pairs", "contradictions", "encoding"),
-    "due": ("due", "risk"),
+    "due": ("due", "risk", "missed_often"),
     "decisions": ("decisions",),
     "open": ("open",),
     "goals": (),
@@ -418,7 +421,7 @@ FLAG_VIEWS = {
 EVERYTHING = ("pages", "by_type", "links", "avg_degree", "orphan_rate", "components", "main_component_share",
               "verdicts", "stale_concept_rate", "broken_links", "awaiting_consolidation", "due_for_rehearsal",
               "decisions_due", "goals", "projects", "relations", "calibration", "usage", "most_recalled", "stale",
-              "queue", "candidates", "candidate_pairs", "contradictions", "encoding", "due", "risk", "decisions",
+              "queue", "candidates", "candidate_pairs", "contradictions", "encoding", "due", "risk", "missed_often", "decisions",
               "intentions", "dormant", "open", "gaps", "salience", "sources", "people", "tuning")
 ORDER = EVERYTHING + ("hubs", "bridges", "bridges_estimated", "cut_points", "clusters", "schema_candidates", "tags",
                       "link_suggestions")
@@ -604,9 +607,12 @@ def queue_said(r, t):
 
 
 def due_said(r, t):
-    return listed("due for rehearsal (goals first, then salience, misses, most overdue)",
+    return listed("due for rehearsal (goals first, then the ones kept missing, salience, misses, most overdue)",
                   [p + (f"  misses {r['risk'][p]['miss_rate']:.0%} of {r['risk'][p]['attempts']}"
-                        if p in r["risk"] else "") for p in r["due"]])
+                        if p in r["risk"] else "") for p in r["due"]]) + (listed(
+        f"kept missing, due or not (missed in {t.at_risk_share:.0%} or more of {t.risk_min_attempts}+ rehearsals)",
+        [f"{x['page']}  missed {x['misses']} of {x['attempts']}" for x in r["missed_often"]])
+        if r["missed_often"] else [])
 
 
 def decisions_said(r, t):
@@ -673,9 +679,19 @@ def links_said(r, t):
 
 
 def projects_said(r, t):
-    return listed("projects (status: pages, decisions, feedback files)",
+    return listed("projects (status: pages, decisions, feedback files, plan steps)",
                   [f"{p['project']} ({p['status']}): {len(p['pages'])} pages, {len(p['decisions'])} decisions, "
-                   f"{len(p['feedback'])} feedback" for p in r["projects"]])
+                   f"{len(p['feedback'])} feedback" + steps_said(p["steps"])
+                   + (f", stalled {p['stalled']} day{'' if p['stalled'] == 1 else 's'}" if p["stalled"] is not None else "") for p in r["projects"]])
+
+
+def steps_said(steps):
+    """`, 2 of 5 steps done, next ^draft` for a project with a plan; "" for one without."""
+    if not steps:
+        return ""
+    after = next((s for s in steps if not s["done"]), None)
+    return (f", {sum(s['done'] for s in steps)} of {len(steps)} steps done"
+            + (f", next {'^' + after['id'] if after['id'] else after['text']}" if after else ""))
 
 
 def open_said(r, t):
@@ -684,7 +700,8 @@ def open_said(r, t):
 
 
 def dormant_said(r, t):
-    return listed(f"dormant candidates (unlinked, unrecalled, {t.dormant_days}+ days)", r["dormant"])
+    return listed(f"dormant candidates (unrecalled, unedited {t.dormant_days}+ days, no page in use links them)",
+                  r["dormant"])
 
 
 def stale_said(r, t):

@@ -3,6 +3,7 @@ name: scout
 description: Sorts inbox/ before /ingest - which notes may land in senses/ and be encoded, which are duplicates or hold a credential, which need the owner. Read-only; returns the list /ingest works from. Use on a mixed or large inbox.
 tools: Read, Glob, Grep, Bash
 model: sonnet
+group: lists
 ---
 
 You sort what waits in `inbox/`. You move nothing, edit nothing and encode

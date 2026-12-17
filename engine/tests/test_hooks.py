@@ -1,12 +1,16 @@
 """The hooks: senses wall, recall sensor, briefing, and silence outside a brain. Run: brain test"""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from support import ENGINE, HOOKS, TempBrain, page, project, run_brain, vaultlib
+
+import schedule  # noqa: E402  (support puts engine/lib on the path)
 
 
 class ProtectSenses(TempBrain):
@@ -331,6 +335,103 @@ class CheckRecall(TempBrain):
         self.assertEqual(self.run_check(self.transcript(ask)), 0)  # a short transcript with no prompt holds no turn
 
 
+
+class AnswerCites(TempBrain):
+    """The same Stop hook: an answer from the pages names them, or says they do not cover the question."""
+
+    transcript = CheckRecall.transcript
+    prompt, call = staticmethod(CheckRecall.prompt), staticmethod(CheckRecall.call)
+
+    def setUp(self):
+        super().setUp()
+        self.write("cortex/concepts/spacing-effect.md", page("concept", "Spread study lasts.\n", title="Spacing effect"))
+
+    @staticmethod
+    def listed(call_id, *paths, parts=False):
+        """The result of a recall: its rows, each a page's path, as `brain recall` prints them."""
+        rows = "recall: q\n" + "".join(f"    1.000  {p}\n           A summary.\n" for p in paths)
+        content = [{"type": "text", "text": rows}] if parts else rows
+        return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": call_id,
+                                                         "content": content}]}}
+
+    @staticmethod
+    def answer(text):
+        return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+    def asked(self, *entries, active=False):
+        path = self.transcript(*entries)
+        r = self.run_hook("check_recall.py", {"transcript_path": path, "stop_hook_active": active})
+        return r.returncode, r.stderr
+
+    def turn(self, words, *pages, logged=True, parts=False):
+        """A question, a recall that lists `pages`, the recall line (unless not `logged`), then the answer."""
+        out = [self.prompt("how long between sessions"), self.call("r1", "Bash", command="brain recall how long"),
+               self.listed("r1", *pages, parts=parts)]
+        if logged:
+            out += [self.call("l1", "Bash", command='brain log recall "how long" --pages spacing-effect'),
+                    CheckRecall.result("l1")]
+        return out + [self.answer(words)]
+
+    def test_an_answer_that_names_its_page_or_says_none_covers_it_passes(self):
+        page_ = "cortex/concepts/spacing-effect.md"
+        for words in ("Spread it out over days [[spacing-effect]].",       # a link
+                      "The Spacing effect page says spread it out.",      # its title, any case
+                      "As spacing-effect puts it, spread it out.",         # its file name
+                      f"See {page_}.",                                     # its path
+                      "That is not covered by any page here."):            # none covers it
+            self.assertEqual(self.asked(*self.turn(words, page_)), (0, ""), words)
+
+    def test_an_answer_that_names_none_is_asked_once_to_cite(self):
+        code, said = self.asked(*self.turn("Spread your study out over a few days.", "cortex/concepts/spacing-effect.md"))
+        self.assertEqual(code, 2)
+        self.assertIn("This turn answered from the brain's pages (cortex/concepts/spacing-effect.md) and the answer names "
+                      "none of them", said)
+        self.assertIn("this is asked once.", said)
+        self.assertNotIn("logged no recall line", said)  # the line was written: only the citation is owed
+        self.assertEqual(self.asked(*self.turn("Spread it out.", "cortex/concepts/spacing-effect.md"), active=True)[0], 0)
+        with open(os.path.join(self.root, ".cache", "errors.log"), encoding="utf-8") as fh:
+            self.assertEqual(fh.read().count(" check_recall uncited | answered from 1 pages and named none"), 1)
+
+    def test_a_turn_owing_the_line_and_the_citation_is_asked_for_both_at_once(self):
+        code, said = self.asked(*self.turn("Spread it out.", "cortex/concepts/spacing-effect.md", logged=False))
+        self.assertEqual(code, 2)
+        self.assertIn("logged no recall line", said)
+        self.assertIn("the answer names none of them", said)
+
+    def test_many_pages_are_counted_and_a_result_in_parts_is_read(self):
+        pages = [f"cortex/episodes/e{n}.md" for n in range(7)]
+        said = self.asked(*self.turn("Spread it out.", *pages, parts=True))[1]
+        self.assertIn("(cortex/episodes/e0.md, cortex/episodes/e1.md, cortex/episodes/e2.md, cortex/episodes/e3.md, "
+                      "cortex/episodes/e4.md and 2 more)", said)
+        self.assertEqual(self.asked(*self.turn("As e5 says, spread it out.", *pages))[0], 0)  # a file name, no title
+
+    def test_a_page_read_or_an_agent_s_answer_is_what_the_answer_rests_on(self):
+        read = (self.prompt("q"), self.call("r1", "Read", file_path=os.path.join(self.root, "cortex", "concepts",
+                                                                                    "spacing-effect.md")),
+                CheckRecall.result("r1"), self.call("l1", "Bash", command="brain log recall q --pages spacing-effect"),
+                CheckRecall.result("l1"))
+        self.assertEqual(self.asked(*read, self.answer("Spread it out."))[0], 2)
+        self.assertEqual(self.asked(*read, self.answer("The spacing effect: spread it out."))[0], 0)
+        handed = (self.prompt("q"), self.call("a1", "Agent", subagent_type="aibrain:researcher", prompt="q"),
+                  self.listed("a1", "cortex/concepts/spacing-effect.md"),
+                  self.call("l1", "Bash", command="brain log recall q --pages spacing-effect"), CheckRecall.result("l1"))
+        self.assertEqual(self.asked(*handed, self.answer("Spread it out."))[0], 2)
+
+    def test_on_any_doubt_it_stays_quiet(self):
+        quiet = {
+            "no answer in words yet": self.turn("", "cortex/concepts/spacing-effect.md"),
+            "a recall that listed no page": self.turn("Spread it out."),
+            "a page that is not there, named by its file name": self.turn("Per gone-page, yes.", "cortex/concepts/gone-page.md"),
+            "no recall at all": [self.prompt("hello"), self.answer("Hello to you too.")],
+            "a file written: a draft, judged elsewhere": self.turn("Spread it out.", "cortex/concepts/spacing-effect.md")[:-1]
+            + [self.call("w1", "Write", file_path="motor/draft.md", content="x"), CheckRecall.result("w1"),
+               self.answer("The draft is in motor/.")],
+        }
+        for why, entries in quiet.items():
+            self.assertEqual(self.asked(*entries)[0], 0, why)
+        self.write("cortex/concepts/untitled.md", "No frontmatter here.\n")  # read by its file name only
+        self.assertEqual(self.asked(*self.turn("The untitled page.", "cortex/concepts/untitled.md"))[0], 0)
+
 class Resume(TempBrain):
     """PreCompact writes where the work stood; the briefing points at it until something is logged."""
 
@@ -456,6 +557,21 @@ class WakeUp(TempBrain):
         self.assertEqual(run_brain(self.root, "character").stdout,
                          "Character (CHARACTER.md; the rules of CLAUDE.md come first):\n  Voice:\n  - Plain and short.\n")
 
+    def test_an_owner_page_that_says_nothing_yet_starts_the_session_with_the_interview(self):
+        with open(os.path.join(ENGINE, "templates", "brain", "OWNER.md"), encoding="utf-8") as fh:
+            template = fh.read()
+        asks = "Owner: nothing is known about the owner yet (OWNER.md is empty). Whatever they say first, get to know"
+        for empty in (template,  # as a new brain has it, placeholders and all
+                      re.sub(r"(?ms)^_.*?_\n", "", template)):  # and with the placeholders taken out
+            self.write("OWNER.md", empty)
+            out = self.run_hook("wake_up.py", {}).stdout
+            self.assertTrue(out.startswith(asks), out)
+            self.assertNotIn("Goals:", out)
+        self.write("OWNER.md", template + "\n- Learn Rust by 2027-06-01\n")  # one goal is enough to stop asking
+        out = self.run_hook("wake_up.py", {}).stdout
+        self.assertTrue(out.startswith("Owner (OWNER.md):\n"), out)
+        self.assertNotIn("nothing is known", out)
+
     def test_the_mood_and_what_is_felt_most_only_when_something_is(self):
         self.write("cortex/concepts/one.md", page("concept", created="2026-01-01", updated="2026-01-01"))
         self.assertNotIn("Mood", self.run_hook("wake_up.py", {}).stdout)  # nothing to feel: no line
@@ -472,6 +588,121 @@ class WakeUp(TempBrain):
         self.assertIn("Checkpoint: 20 inputs and 4 sleeps", self.run_hook("wake_up.py", {}).stdout)
         self.log(*["2026-10-01 sleep 5 episodes -> 1 concept"] * 4, "2026-10-02 health calibration -> kept all")
         self.assertNotIn("Checkpoint", self.run_hook("wake_up.py", {}).stdout)
+
+    def test_the_weekly_review_is_named_once_it_is_due(self):
+        brief = lambda: self.run_hook("wake_up.py", {}, BRAIN_TODAY="2026-10-20").stdout  # noqa: E731
+        self.assertNotIn("Weekly review", brief())  # nothing came in: nothing to review
+        self.write("cortex/episodes/e.md", page("episode", "One.\n", created="2026-10-12", updated="2026-10-12"))
+        self.assertIn("Weekly review due: none saved yet, 1 new since (/reflect save)\n", brief())
+        self.log("2026-10-10 write digest week 41 -> motor/digest-2026-10-10.md")
+        self.assertIn("Weekly review due: the last was 10 days ago, 1 new since (/reflect save)\n", brief())
+        self.log("2026-10-18 write digest week 42 -> motor/digest-2026-10-18.md")
+        self.assertNotIn("Weekly review", brief())
+
+    def test_the_next_step_of_a_plan_and_whether_it_stalled_is_one_line(self):
+        day = "2026-10-20"
+        brief = lambda where=None: [line for line in subprocess.run(  # noqa: E731
+            [sys.executable, os.path.join(HOOKS, "wake_up.py")], input="{}", capture_output=True, text=True,
+            env=dict(os.environ, CLAUDE_PROJECT_DIR=where or self.root, BRAIN_TODAY=day)).stdout.splitlines()
+            if line.startswith("Next step")]
+        self.assertEqual(brief(), [])  # no plan: no line
+        self.write("prefrontal/book/CLAUDE.md", project("## Plan\n\n- [x] Outline ^outline\n- [ ] Draft ^draft\n",
+                                                      title="Book", created="2026-10-01", updated="2026-10-18"))
+        self.assertEqual(brief(), ["Next step: book ^draft Draft"])  # closed two days ago: moving
+        self.write("prefrontal/move/CLAUDE.md", project("## Plan 2026-10-01\n\n- [ ] Find a van\n", title="Move",
+                                                      created="2026-10-01", updated="2026-10-01"))
+        self.assertEqual(brief(), ["Next step: move Find a van (stalled: nothing closed in the 19 days since it "
+                                   "started) | 1 more plan with an open step (`brain next`)"])
+        # A session started in a project's folder is told that project's step.
+        os.makedirs(os.path.join(self.root, "prefrontal", "book", "outputs"))
+        self.assertEqual(brief(os.path.join(self.root, "prefrontal", "book", "outputs")),
+                         ["Next step: book ^draft Draft | 1 more plan with an open step (`brain next`)"])
+        self.write("prefrontal/book/CLAUDE.md", project("## Plan\n\n- [x] Outline ^outline\n- [ ] Draft ^draft\n",
+                                                      title="Book", created="2026-10-01", updated="2026-10-19"))
+        self.write("prefrontal/move/CLAUDE.md", project("## Plan\n\n- [x] Van ^van\n- [ ] Pack\n", title="Move",
+                                                      created="2026-10-01", updated="2026-10-01"))
+        self.assertEqual(brief(), ["Next step: move Pack (stalled: no step closed for 19 days) | 1 more plan with an "
+                                   "open step (`brain next`)"])
+        self.write("prefrontal/move/CLAUDE.md", project("## Plan\n\n- [x] Van ^van\n", title="Move",
+                                                      created="2026-10-01", updated="2026-10-01"))
+        self.assertEqual(brief(), ["Next step: book ^draft Draft"])
+        self.write("prefrontal/book/CLAUDE.md", project("## Plan\n\n- [ ] Draft ^draft\n", title="Book",
+                                                      created="2026-10-19", updated="2026-10-19"))
+        self.write("prefrontal/move/CLAUDE.md", project("## Plan\n\n- [ ] Pack ^pack\n", title="Move",
+                                                      created="2026-10-01", updated="2026-10-12", status="done"))
+        out = brief()
+        self.assertEqual(out, ["Next step: book ^draft Draft"])
+
+    def test_a_schedule_macos_refuses_is_named(self):
+        with tempfile.TemporaryDirectory() as home:
+            brief = lambda: [line for line in self.run_hook("wake_up.py", {}, HOME=home).stdout.splitlines()  # noqa: E731
+                             if line.startswith("Schedule")]
+            self.write(".cache/schedule.log", "python3: can't open file 'brain': [Errno 1] Operation not permitted\n")
+            self.assertEqual(brief(), [])  # no job set for this brain: an old log says nothing
+            plist = os.path.join(home, "Library", "LaunchAgents")
+            os.makedirs(plist)
+            label = schedule.job(self.root)[0]
+            with open(os.path.join(plist, label + ".plist"), "w", encoding="utf-8") as fh:
+                fh.write("<plist/>")
+            said = brief()
+            self.assertEqual(len(said), 1)
+            self.assertTrue(said[0].startswith("Schedule: set, and it runs nothing: macOS refused its last run"), said)
+            self.assertTrue(said[0].endswith("(`brain schedule`)"), said)
+            self.write(".cache/schedule.log", "work, 2026-10-03: nothing to carry out\n")
+            self.assertEqual(brief(), [])
+
+    def test_setup_is_named_until_it_is_done_once_the_owner_is_known(self):
+        brief = lambda: [line for line in self.run_hook("wake_up.py", {}).stdout.splitlines()  # noqa: E731
+                         if line.startswith("Setup")]
+        self.assertEqual(brief(), [])  # nobody known yet: the interview comes first
+        self.write("OWNER.md", "# Owner\n\nA note.\n\n- A writer.\n\n## Goals\n\n- Finish the book by 2027-06-01\n")
+        self.assertEqual(brief(), ["Setup: not done yet. `/setup` asks five things: keep sessions, upkeep, notes "
+                                   "from the phone, keep-out words, how hard the helper agents think"])
+        self.log("2026-10-02 owner setup -> nothing changed")
+        self.assertEqual(brief(), [])
+
+    def test_a_session_runs_the_allowed_upkeep_as_it_starts_where_no_schedule_does(self):
+        # S5.5: a brain that cannot have a schedule (in ~/Desktop) still gets its upkeep, a round a session.
+        with tempfile.TemporaryDirectory() as home:
+            def brief(*argv):
+                return [line for line in self.run_hook("wake_up.py", {}, HOME=home, BRAIN_TODAY="2026-10-03").stdout
+                        .splitlines() if line.startswith("Upkeep")] if not argv else [
+                    line for line in subprocess.run([sys.executable, os.path.join(HOOKS, "wake_up.py"), *argv],
+                                                    capture_output=True, text=True,
+                                                    env=dict(os.environ, CLAUDE_PROJECT_DIR=self.root, HOME=home,
+                                                             BRAIN_TODAY="2026-10-03")).stdout.splitlines()
+                    if line.startswith("Upkeep")]
+
+            self.write("hippocampus/intentions.md", page("intentions", "\n## Open\n\n"
+                                                         "- keep the listing current when 2026-10-01 do `index`\n"))
+            self.assertEqual(brief(), [])  # the policy allows nothing: no round
+            self.write(vaultlib.POLICY_PATH, page("policy", "\n## Allowed\n\n- work (x)\n- index (x)\n",
+                                                 title="Policy"))
+            self.assertEqual(brief("--look"), [])  # looking moves nothing
+            self.assertEqual(brief(), ["Upkeep: keep the listing current (index)"])
+            with open(os.path.join(self.root, vaultlib.LOG_PATH), encoding="utf-8") as fh:
+                self.assertIn("act finished keep the listing current", fh.read())
+            self.assertEqual(brief(), [])  # done, and nothing else due: nothing said
+            self.write("hippocampus/intentions.md", page("intentions", "\n## Open\n\n"
+                                                         "- keep it current again when 2026-10-02 do `index`\n"))
+            plist = os.path.join(home, "Library", "LaunchAgents")
+            os.makedirs(plist)
+            with open(os.path.join(plist, schedule.job(self.root)[0] + ".plist"), "w", encoding="utf-8") as fh:
+                fh.write("<plist/>")
+            self.assertEqual(brief(), [])  # a schedule runs it: a session does not run a second round
+
+    def test_a_round_held_back_says_why_and_one_with_work_left_says_so(self):
+        sys.path.insert(0, HOOKS)
+        import wake_up
+        self.write(vaultlib.POLICY_PATH, page("policy", "\n## Allowed\n\n- work (x)\n", title="Policy"))
+        base = {"order": [{"text": "x", "first": ""}], "may": True, "why": "", "busy": False, "did": [], "left": []}
+        with mock.patch.object(wake_up, "ROOT", self.root):
+            for found, said in ((dict(base, may=False, why="engine/ has changes not committed"),
+                                 "Upkeep: nothing carried out: engine/ has changes not committed"),
+                                (dict(base, busy=True), "Upkeep: another round is running for this brain"),
+                                (dict(base, left=[{"text": "y"}]), "Upkeep: nothing; 1 left (`brain introspect --remind`)")):
+                with mock.patch.object(wake_up.work, "round_of", lambda root, found=found: found):
+                    self.assertEqual(wake_up.upkeep(), said)
 
     def test_a_stray_byte_stops_no_briefing_and_one_that_breaks_off_says_so(self):
         log = os.path.join(self.root, "hippocampus", "log.md")
@@ -572,6 +803,171 @@ class WakeUp(TempBrain):
                       own("/elsewhere/brain/engine"))  # a copied brain still running the original's engine
         self.write("engine/hooks/x.py", "changed")
         self.assertIn("Engine: engine/ has uncommitted changes (commit, then run", briefing(new))
+
+
+class SessionCapture(TempBrain):
+    """N2.2: when a session in the brain ends, what the owner typed in it becomes one note in inbox/, if allowed."""
+
+    ALLOW = page("policy", "\n# Policy\n\n## Allowed\n\n- session (save what I type; since 2026-12-17)\n",
+                 title="Policy")
+
+    def setUp(self):
+        super().setUp()
+        self.turns = []
+
+    def said(self, text, when="2026-10-03T10:00:00Z"):
+        self.turns.append({"type": "user", "timestamp": when, "message": {"content": text}})
+
+    def answered(self, text):
+        self.turns.append({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}})
+
+    def end(self, start=None, session="abcd1234-5678-90ef"):
+        path = self.write("t.jsonl", "\n".join(json.dumps(t) for t in self.turns))
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=start or self.root)
+        return subprocess.run([sys.executable, os.path.join(HOOKS, "capture_session.py")],
+                              input=json.dumps({"session_id": session, "transcript_path": path,
+                                                "hook_event_name": "SessionEnd"}),
+                              capture_output=True, text=True, env=env)
+
+    def notes(self, folder="inbox"):
+        found = {}
+        for base, _, files in os.walk(os.path.join(self.root, folder)):
+            for name in files:
+                if "session-" in name:
+                    with open(os.path.join(base, name), encoding="utf-8") as fh:
+                        found[name] = fh.read()
+        return found
+
+    def errors(self):
+        path = os.path.join(self.root, ".cache", "errors.log")
+        if not os.path.exists(path):
+            return ""
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+
+    def a_session(self):
+        self.said("How far apart should my study sessions be? I keep cramming before exams and forgetting it all a "
+                  "week later, which wastes the whole evening I spent on it.")
+        self.answered("ASSISTANT: spread them over days.")
+        self.said("<command-name>/clear</command-name>", when="2026-10-03T10:01:00Z")
+        self.said("Then let us plan three sessions a week for the exam, and track whether it sticks this time.",
+                  when="2026-10-03T10:02:00Z")
+
+    def test_off_until_the_policy_allows_it(self):
+        self.a_session()
+        r = self.end()
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.notes(), {})
+
+    def test_the_owner_s_own_messages_and_nothing_else_become_one_note(self):
+        self.write(vaultlib.POLICY_PATH, self.ALLOW)
+        self.a_session()
+        self.assertEqual(self.end().returncode, 0)
+        notes = self.notes()
+        self.assertEqual(list(notes), ["session-2026-10-03-abcd1234.md"])
+        note = notes["session-2026-10-03-abcd1234.md"]
+        self.assertTrue(note.startswith("---\nsource: session\nsession: abcd1234-5678-90ef\nfolder: .\nfrom: 1\n"
+                                        "upto: 2\n---\n"), note)
+        self.assertIn("[2026-10-03 10:00]\nHow far apart should my study sessions be?", note)
+        self.assertIn("[2026-10-03 10:02]\nThen let us plan three sessions a week", note)
+        self.assertNotIn("ASSISTANT", note)
+        self.assertNotIn("/clear", note)
+        self.assertEqual(self.errors(), "")
+
+    def test_only_a_session_in_the_brain_and_one_that_says_enough(self):
+        self.write(vaultlib.POLICY_PATH, self.ALLOW)
+        self.a_session()
+        self.end(start=os.path.dirname(self.root))  # a session in another folder is never read
+        self.assertEqual(self.notes(), {})
+        os.makedirs(os.path.join(self.root, "prefrontal", "exam"))
+        self.end(start=os.path.join(self.root, "prefrontal", "exam"))  # below the brain: its own
+        self.assertIn("folder: prefrontal/exam\n", self.notes()["session-2026-10-03-abcd1234.md"])
+        self.turns = []
+        self.said("Just checking one thing.")
+        self.said("Thanks.", when="2026-10-03T10:05:00Z")
+        self.end(session="short000")  # two messages, too few characters: a look, no input
+        self.assertEqual(len(self.notes()), 1)
+        self.write("hippocampus/tuning.md", "# Tuning\n\n## Overrides\n\n- capture_min_chars = 10 (keep short ones)\n")
+        self.end(session="short000")
+        self.assertIn("session-2026-10-03-short000.md", self.notes())
+
+    def test_a_resumed_session_is_kept_whole_and_never_twice(self):
+        self.write(vaultlib.POLICY_PATH, self.ALLOW)
+        self.a_session()
+        self.end()
+        self.said("Resumed: add a weekly check on Sundays to the plan, and a note of what I got wrong.",
+                  when="2026-10-04T09:00:00Z")
+        self.end()  # still in inbox/: written again, whole
+        notes = self.notes()
+        self.assertEqual(list(notes), ["session-2026-10-03-abcd1234.md"])
+        self.assertIn("upto: 3\n", notes["session-2026-10-03-abcd1234.md"])
+        # /ingest sweeps it into senses/inbox/, the day it was swept in front, and it is never edited after
+        os.makedirs(os.path.join(self.root, "senses", "inbox"))
+        os.rename(os.path.join(self.root, "inbox", "session-2026-10-03-abcd1234.md"),
+                  os.path.join(self.root, "senses", "inbox", "2026-10-04-session-2026-10-03-abcd1234.md"))
+        self.end()  # nothing new since: nothing written
+        self.assertEqual(self.notes(), {})
+        self.said("Later still: the Sunday check works, keep it, and drop the Friday one which never happened.",
+                  when="2026-10-05T09:00:00Z")
+        self.said("Also remind me to look at the results after the exam, in two weeks from now please, and to "
+                  "write down which sessions I skipped.",
+                  when="2026-10-05T09:01:00Z")
+        self.end()
+        notes = self.notes()
+        self.assertEqual(list(notes), ["session-2026-10-05-abcd1234-2.md"])
+        self.assertIn("from: 4\nupto: 5\n", notes["session-2026-10-05-abcd1234-2.md"])
+        self.assertNotIn("How far apart", notes["session-2026-10-05-abcd1234-2.md"])
+        self.assertIn("2026-10-04-session-2026-10-03-abcd1234.md", self.notes("senses"))  # the input is untouched
+
+    def test_a_credential_or_a_keep_out_phrase_and_no_note_is_written(self):
+        self.write(vaultlib.POLICY_PATH, self.ALLOW)
+        key = "AKIA" + "ABCDEFGHIJKLMNOP"
+        self.said(f"Here is the key for the deploy script, {key}, please wire it into the config for me and "
+                  "keep it out of the repository, since it must never be committed anywhere.")
+        self.said("And then run the deploy on the staging box and tell me what happened there.",
+                  when="2026-10-03T10:01:00Z")
+        self.end()
+        self.assertEqual(self.notes(), {})
+        self.assertIn("capture_session refused | session abcd1234: a possible credential", self.errors())
+        self.assertNotIn(key, self.errors())
+        self.turns = []
+        self.write("hippocampus/keep-out.md", "# Keep out\n\n## Phrases\n\n- Project Nightjar\n")
+        self.said("The client for Project Nightjar wants the report by Friday, so plan the week around it and "
+                  "leave Thursday free for the review with them, as they asked last time.")
+        self.said("Put the outline first, then the numbers, and leave the summary to the end of the week.",
+                  when="2026-10-03T10:01:00Z")
+        self.end(session="nightjar")
+        self.assertEqual(self.notes(), {})
+        self.assertIn("capture_session refused | session nightjar: keep-out phrase 1; no note written", self.errors())
+        self.assertNotIn("Nightjar", self.errors())
+
+    def test_a_message_with_no_time_is_dated_today_and_a_note_with_no_upto_counts_none(self):
+        self.write(vaultlib.POLICY_PATH, self.ALLOW)
+        self.write("senses/session-2026-10-01-abcd1234.md", "an old note, written by hand, with no upto\n")
+        self.a_session()
+        for turn in self.turns:
+            turn.pop("timestamp", None)
+        path = self.write("t.jsonl", "\n".join(json.dumps(t) for t in self.turns))
+        subprocess.run([sys.executable, os.path.join(HOOKS, "capture_session.py")],
+                       input=json.dumps({"session_id": "abcd1234", "transcript_path": path}), capture_output=True,
+                       text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=self.root, BRAIN_TODAY="2026-11-02"))
+        self.assertEqual(list(self.notes()), ["session-2026-11-02-abcd1234-2.md"])  # it holds every message: none saved
+        self.assertIn("from: 1\nupto: 2\n", self.notes()["session-2026-11-02-abcd1234-2.md"])
+
+    def test_whatever_breaks_the_session_still_ends(self):
+        self.write(vaultlib.POLICY_PATH, self.ALLOW)
+        r = subprocess.run([sys.executable, os.path.join(HOOKS, "capture_session.py")], input="not json",
+                           capture_output=True, text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=self.root))
+        self.assertEqual((r.returncode, self.notes()), (0, {}))  # no payload: nothing to read
+        self.a_session()
+        os.rmdir(os.path.join(self.root, "inbox")) if os.path.isdir(os.path.join(self.root, "inbox")) else None
+        self.write("inbox", "a file where the folder should be")
+        r = self.end()
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertIn("capture_session error", self.errors())
+        r = subprocess.run([sys.executable, os.path.join(HOOKS, "capture_session.py")], input="{}", capture_output=True,
+                           text=True, env=dict(os.environ, CLAUDE_PROJECT_DIR=os.path.dirname(self.root)))
+        self.assertEqual((r.returncode, r.stdout), (0, ""))  # outside any brain: silent
 
 
 class OutsideABrain(TempBrain):

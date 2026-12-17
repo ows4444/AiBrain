@@ -22,6 +22,11 @@ state of mind: say "the record shows", not "you feel". A feeling orders
 attention and nothing else; what a page is held to be worth is its
 confidence, from the evidence alone.
 
+## Reads
+
+- `brain feel`, `brain introspect --goals`, and only the pages and lines the causes name
+- **Not** pages no cause names, nor `senses/`
+
 ## Workflow
 
 1. **Read the feelings:** `brain feel <words of the subject>`, or `brain feel`

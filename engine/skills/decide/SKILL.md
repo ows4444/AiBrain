@@ -23,24 +23,26 @@ exists to keep. Every line of the reasoning says what it is, so evidence and
 guesses never look alike (tags and what each must carry:
 `${CLAUDE_PLUGIN_ROOT}/templates/README.md` > Claims on a decision page).
 
+## Reads
+
+- the decision page, the pages `brain recall` gives for the question, and `brain introspect --decisions`
+- the Goals in `OWNER.md` and the project page it belongs to
+- **Not** `senses/`, nor other decisions than `--decisions` reports or the owner names
+
 ## Workflow
 
 **Frame** (a question with a choice in it):
-1. `brain new decision --title "<the question>"` creates
-   `cortex/decisions/<slug>.md` from its template, `status: open` and the
-   dates set; never type that frontmatter by hand. Then run `brain index`,
-   which lists it under Decisions.
+1. `brain new decision --title "<the question>"` creates it from its
+   template, `status: open`, dates set (never by hand); then `brain index`.
 2. Retrieve as `ask` does: `brain recall "<the question>"` (with `--project`
    when it belongs to one). Under `## Options`, list each option with the pages that bear
    on it, cited, one tagged line per claim: `[observation]` only for what a
    page records, `[interpretation]` for a reading of it. Anything not on a
    page is `[assumption]` and labelled outside knowledge.
-3. Under `## Context`, link the project it belongs to (`[[<name>]]`, the
-   folder name in `prefrontal/`) and name the goal in `OWNER.md` it serves, if any.
+3. Under `## Context`, link its project (`[[<name>]]`) and name the goal it serves.
 4. Ask the owner what they expect from each option and how sure they are.
    Before they put a number on it, show the reference class: `brain
-   introspect --decisions` lists, for each tag, how reviewed decisions with
-   that tag turned out and how well calibrated their probabilities were.
+   introspect --decisions` (how reviewed decisions of each tag turned out).
    Write their answer, in their words, under `## Expected`, one line per
    claim. Do not supply the expectation for them. Propose a tag for each line
    (`[hypothesis]` if they say what would show it, `[assumption]` if not) and
@@ -60,9 +62,14 @@ guesses never look alike (tags and what each must carry:
    happen: evidence an input could report ("a source reports X failing"), or
    something only the owner will notice ("I skip it three weeks running").
    "If things change" gets a follow-up question.
-4. Set `status: decided` and `review:` to when the outcome will be visible;
+4. **The case against, offered once.** Before the page is frozen, ask in one
+   line whether they want the strongest case against their choice first;
+   never offer it twice for one decision. On a yes, the `skeptic` agent gets
+   the page as it stands: show its case whole and let them keep, change, or
+   add to `## Expected` in their own words.
+5. Set `status: decided` and `review:` to when the outcome will be visible;
    ask the owner if unsure. Default three months.
-5. Log: `brain log decide "<decision>" --pages <page> --result "review <date>"`.
+6. Log: `brain log decide "<decision>" --pages <page> --result "review <date>"`.
 
 **Review** is its own skill, `/review-decision`, so that it can be run or
 scheduled alone: what happened, how each guess turned out, the outcome, the

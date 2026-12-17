@@ -77,7 +77,7 @@ class TextReports(TempBrain):
         import introspect
         asked = json.loads(run_brain(self.root, "introspect", "--due", "--json").stdout)
         self.assertEqual(list(asked), [*introspect.SUMMARY[:13], "goals", "projects", "calibration", "most_recalled",
-                                       "due", "risk", "tuning"])  # the summary and the flag's views, in the report's order
+                                       "due", "risk", "missed_often", "tuning"])  # the summary and the flag's views, in the report's order
         whole = json.loads(run_brain(self.root, "introspect", "--json").stdout)
         self.assertEqual(list(whole), list(introspect.EVERYTHING))
         self.assertEqual({k: whole[k] for k in asked}, asked)  # a view is the same however it was asked for
@@ -88,7 +88,7 @@ class TextReports(TempBrain):
         due, pairs = vault.due_for_rehearsal, vault.candidate_pairs
         vault.due_for_rehearsal = lambda: calls.append("due") or due()
         vault.candidate_pairs = lambda: calls.append("pairs") or pairs()
-        self.assertEqual(list(introspect.report(vault, ["due"]))[-3:], ["due", "risk", "tuning"])
+        self.assertEqual(list(introspect.report(vault, ["due"]))[-4:], ["due", "risk", "missed_often", "tuning"])
         self.assertEqual(calls, ["due"])  # once for its three views, and the costly view of --queue not at all
         public = {name for name in introspect.VIEWS if not name.startswith("_")}
         self.assertEqual(public, set(introspect.ORDER))
@@ -610,6 +610,43 @@ class PreCommit(unittest.TestCase):
             self.assertIn("pre-commit: brain check failed", r.stderr)
             self.assertIn("a.md -> [[nowhere]]", r.stderr)
 
+    def test_an_engine_change_is_linted_when_ruff_is_installed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo, bin_dir = os.path.join(tmp, "brain"), os.path.join(tmp, "bin")
+            shutil.copytree(os.path.join(ENGINE, "templates", "brain"), repo)
+            shutil.copytree(ENGINE, os.path.join(repo, "engine"),
+                            ignore=shutil.ignore_patterns("__pycache__", "eval", "tests"))
+            shutil.copy(os.path.join(os.path.dirname(ENGINE), "ruff.toml"), repo)  # the engine's own repository
+            os.makedirs(bin_dir)
+            os.symlink(sys.executable, os.path.join(bin_dir, "python3"))
+            path = os.pathsep.join([bin_dir, "/usr/bin", "/bin"])  # no ruff here: the stage says it is skipped
+
+            def git(*a):
+                return subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                      capture_output=True, text=True, env=dict(os.environ, PATH=path))
+            git("init", "-q")
+            git("config", "core.hooksPath", "engine/githooks")
+            git("add", "-A")
+            self.assertEqual(git("commit", "-qm", "first", "--no-verify").returncode, 0)
+            with open(os.path.join(repo, "engine", "lib", "log.py"), "a", encoding="utf-8") as fh:
+                fh.write("# a note\n")
+            git("add", "-A")
+            r = git("commit", "-qm", "unlinted")
+            self.assertIn("pre-commit: ruff is not installed, so the lint was skipped", r.stderr)
+            self.assertIn("pre-commit: engine tests failed", r.stderr)  # the next stage runs: this copy has no tests
+            with open(os.path.join(bin_dir, "ruff"), "w", encoding="utf-8") as fh:  # a ruff that finds a problem
+                fh.write("#!/bin/sh\necho 'engine/lib/log.py:1:1: F401 unused import'\nexit 1\n")
+            os.chmod(os.path.join(bin_dir, "ruff"), 0o755)
+            r = git("commit", "-qm", "linted")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("F401 unused import", r.stderr)
+            self.assertIn("pre-commit: ruff found problems (the lint CI runs)", r.stderr)
+            self.assertNotIn("engine tests failed", r.stderr)  # stopped before the slow stage
+            os.remove(os.path.join(repo, "ruff.toml"))  # a brain with no ruff.toml of its own is not linted
+            r = git("commit", "-qm", "a brain of the template")
+            self.assertNotIn("ruff", r.stderr)
+            self.assertIn("pre-commit: engine tests failed", r.stderr)
+
     def test_an_engine_change_that_answers_the_brain_s_own_questions_worse_stops_the_commit(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = os.path.join(tmp, "brain")
@@ -649,7 +686,17 @@ class PreCommit(unittest.TestCase):
             r = git("commit", "-qm", "harmless")
             self.assertNotIn("answers its own questions worse", r.stderr)
             self.assertIn("pre-commit: engine tests failed", r.stderr)  # the next stage: this copy has no tests
-
+            # a commit of pages alone does not run the engine tests: they cannot answer differently
+            self.assertEqual(git("commit", "-qm", "harmless", "--no-verify").returncode, 0)
+            spacing = os.path.join(repo, "cortex", "concepts", "spacing.md")
+            with open(spacing, encoding="utf-8") as fh:
+                page = fh.read()
+            with open(spacing, "w", encoding="utf-8") as fh:
+                fh.write(page.replace("is kept longer.", "is kept longer, by weeks.", 1))
+            git("add", "cortex/concepts/spacing.md")  # the page alone: running the engine leaves caches under engine/
+            r = git("commit", "-qm", "a page")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn("engine tests failed", r.stderr)
 
 class VerdictLine(TempBrain):
     def test_a_brain_big_enough_to_judge_gets_no_size_warning(self):

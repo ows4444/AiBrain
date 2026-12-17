@@ -17,8 +17,8 @@ DATES = dict(created="2026-01-01", updated="2026-01-01")
 PAPER = ("Distributed practice in verbal recall tasks   \nA review of 254 studies with more than 14,000 participants.\n\n\n\n"
          "Spaced study gave better final recall.\n\f"
          "The best gap grows with the delay before the test.\nFor a test a week away, a day was best.\n\f")
-TEXT = ("Distributed practice in verbal recall tasks\nA review of 254 studies with more than 14,000 participants.\n\n"
-        "Spaced study gave better final recall.\n\n"
+TEXT = ("Page 1\n\nDistributed practice in verbal recall tasks\nA review of 254 studies with more than 14,000 participants.\n\n"
+        "Spaced study gave better final recall.\n\nPage 2\n\n"
         "The best gap grows with the delay before the test.\nFor a test a week away, a day was best.\n")
 BOARD = "Retrieval beats rereading: the testing effect, from the whiteboard of the reading group.\n\f"
 
@@ -70,6 +70,23 @@ class WhereItLands(Tools):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("input: senses/2026-10-03-cepeda-2006.md\n", self.read("cortex/episodes/cepeda-2006.md"))
         self.assertEqual(self.brain().unencoded(), [])
+
+    def test_each_page_keeps_its_number_so_a_quotation_can_cite_it(self):
+        three = ("The first page has enough words in it to count as the text of a real page.\n\f\f"
+                 "The third page says the best gap grows with the delay.\n\f")
+        found = self.take(self.outside("three.pdf", three))
+        self.assertEqual(found["pages"], 3)
+        body = self.read(found["saved"]).split("---\n\n", 1)[1]
+        self.assertEqual(body, "Page 1\n\nThe first page has enough words in it to count as the text of a real page.\n\n"
+                               "Page 2\n\n"
+                               "Page 3\n\nThe third page says the best gap grows with the delay.\n")
+        self.assertNotIn("Page 1", self.read(self.take(self.outside("board.png", BOARD))["saved"]))  # one page: no mark
+        self.write("cortex/episodes/three.md", page(
+            "episode", '\n"the best gap grows with the delay" (page 3); "the best gap grows with the delay" (page 1)\n',
+            title="Three", summary="Three pages.", input=found["saved"], **DATES))
+        r = run_brain(self.root, "quotes", "--json")
+        self.assertEqual([(p["kind"], p["why"]) for p in json.loads(r.stdout)["problems"]],
+                         [("elsewhere", f"in {found['saved']}, but not at page 1")])
 
     def test_a_file_from_the_inbox_is_moved_and_one_in_assets_stays(self):
         self.write("inbox/paper.pdf", PAPER)

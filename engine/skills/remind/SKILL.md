@@ -20,6 +20,11 @@ One line per reminder in `hippocampus/intentions.md`, under `## Open`:
 `(done ...)` or `(dropped ...)`, never by deleting it. The page hook refuses
 a `when` that could never come (`2026-02-30`, `every fortnight`).
 
+## Reads
+
+- `hippocampus/intentions.md`, `brain introspect --remind`, and what `brain act` and `brain handover` list
+- **Not** pages, to write a reminder: it is the owner's words, read back for a yes
+
 ## Modes
 
 **Add.** Turn the owner's words into one line. The `when` part is one of:

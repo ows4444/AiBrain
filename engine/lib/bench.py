@@ -22,7 +22,6 @@ The synthetic pages draw from 40 words, so a view that compares words
 (candidate_pairs) finds more matches than a real brain gives it.
 Needs no brain and touches none.
 """
-import datetime
 import json
 import os
 import subprocess
@@ -117,7 +116,7 @@ def vault_rows(root, today, repeat):
 
 def measure(pages=1000, seed=1, repeat=1, today=None):
     """Build the synthetic brain, time everything, remove it; the result as one dict."""
-    today = today or datetime.date.today()
+    today = today or vaultlib.clock_day()
     with tempfile.TemporaryDirectory() as tmp:
         root = os.path.join(os.path.realpath(tmp), "brain")
         made = synth.build(root, pages, seed, today=today)

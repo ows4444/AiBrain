@@ -20,6 +20,12 @@ is never edited at review, and a decision is never reopened: the hook blocks
 both. When a reviewed decision is triggered again, or the owner has changed
 their mind, `/decide` frames a new decision that links the old one.
 
+## Reads
+
+- `brain introspect --decisions`, the decision page, and the episode that tagged it `to-revisit`
+- **Not** other pages to judge the outcome: the owner says what happened
+- **Not** `senses/`
+
 ## Workflow
 
 1. **What is due:** `brain introspect --decisions` lists the decisions past

@@ -194,10 +194,11 @@ class Templates(unittest.TestCase):
             brain = os.path.join(tmp, "b")
             shutil.copytree(os.path.join(ENGINE, "templates", "brain"), brain)
             code, report = check(brain, "--guard")
-            self.assertEqual((code, report["schema"], report["secrets"]), (0, [], []))
+            self.assertEqual((code, report["schema"], report["secrets"], report["keep_out"]), (0, [], [], []))
             v = vaultlib.Vault(brain)
             self.assertEqual(sorted(p.type for p in v.pages),
-                             ["fingerprints", "index", "intentions", "log", "metrics", "policy", "tuning"])
+                             ["agents", "fingerprints", "index", "intentions", "keep-out", "log", "metrics", "policy",
+                              "tuning"])
 
 
 if __name__ == "__main__":

@@ -17,20 +17,40 @@ argument, and that part stays the owner's.
 Every point traces to a page. Never introduce a number or quote with no page
 behind it. Say plainly what the brain does not cover.
 
+## Reads
+
+- the pages `brain recall` and `brain search` find on the topic, and the pages each paragraph cites, for `brain ground`
+- **Not** `senses/` or `dormant/`: a piece rests on pages, and what is on none is outside knowledge, labelled
+
 ## Workflow
 
 1. **Inventory:** which pages cover this, what is thin, what is missing. If
    coverage is under half the question, say so at the top. Report the gaps
    before writing, so the owner can encode more first.
 2. **Surface disagreements.** They are where the owner has something to say.
-3. **Build** in the mode asked:
+3. **Check the claims** the piece will lean on, before building it: list
+   them under `Claims to check`, each with one status word:
+   - `verified`: a page shows it from a primary source (the study or the
+     document itself, not a post about it: `relays:` marks those), or the
+     owner saw it, `(owner, DATE)`;
+   - `a source's account`: a page records it only as what one source said;
+   - `not checked`: no page shows it was checked;
+   - `needs the owner`: only the owner can say.
+   Only a `verified` claim is stated as fact in the piece's key lines (its
+   angle, its conclusions); any other is said with its status ("one source
+   reports"), or left out.
+4. **Build** in the mode asked, with `Claims to check` in an outline or a
+   report, and at its end `Open`, in two parts: `the sources do not say`
+   (what an input could answer: encode one first) and `yours to decide` (the
+   angle, what to leave out, who it is for). Never fill either part yourself.
+   The modes:
    - outline: angle (what this argues that no single page does), points each
      tied to pages, weak points (one source, self-reported, `unverified`).
    - draft: only when asked, labelled a first pass to rewrite in their voice.
    - report: question / what the brain covers / where sources disagree / what
      could not be established / what would change this / pages read.
    - handoff: goal, state, decisions and why, open questions, where things live.
-4. **Save** to `motor/`, then **check it**, every time: `brain ground
+5. **Save** to `motor/`, then **check it**, every time: `brain ground
    motor/<file>` lists each link that reaches no page and each number or
    quotation that is on none of the pages its paragraph cites. For each line
    it lists: cite the page it is on, label the sentence outside knowledge,
@@ -39,7 +59,7 @@ behind it. Say plainly what the brain does not cover.
    gives the number in other words), say so to the owner; do not reword the
    piece to slip past it. Offer to encode the finished piece back as an
    episode by the owner.
-5. **Log** `brain log write "<mode> <topic>" --result motor/<file>` and
+6. **Log** `brain log write "<mode> <topic>" --result motor/<file>` and
    `brain log recall "write <topic>" --pages <page> ...` for the pages the piece
    rests on. Pages used for writing are recalled pages; without the line they
    look unused and drift toward `dormant/`.

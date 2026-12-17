@@ -17,6 +17,12 @@ it. Only the owner starts this skill, and the removal itself asks them again.
 This is the one way an input leaves `senses/`; no other skill, and no shell
 command, removes one.
 
+## Reads
+
+- `brain forget <source>`, and each page it lists, whole
+- decisions and pieces in `motor/` that may lean on the episode
+- **Not** the input itself: what it said is on its episodes, and what leaves is the list
+
 ## Steps
 
 1. **Show.** `brain forget <source>` writes nothing. Give the owner its
@@ -40,7 +46,11 @@ command, removes one.
    - a page with no source left: remove it the same way, unless the owner
      says what it now rests on;
    - set `updated:` on every page changed.
-5. **Check.** `brain check` must list no broken link to the removed episodes.
+   - a question in `motor/eval-questions.json` that expects a page removed
+     here: drop that page from its `expect`, and the question with it when
+     it was the only one.
+5. **Check.** `brain check` must list no broken link to the removed episodes,
+   and nothing under the question set.
 
 Never rewrite a page to say the same thing without its source. What only
 that source said goes with it.

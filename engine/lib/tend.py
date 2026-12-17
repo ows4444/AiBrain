@@ -5,11 +5,18 @@ Usage:
 
 Everything the brain is waiting on, on one screen: input not encoded and notes
 in inbox/, episodes and decisions awaiting sleep, new input that says the
-opposite of a page, pages due for rehearsal, reminders whose date has come
+opposite of a page, runs the critic judged fail that nothing has closed since,
+pages due for rehearsal, reminders whose date has come
 (one the brain carries out itself says its action and where it stands), the
 ones among those that wait for the owner's yes with the name each goes by,
-decisions to review or to revisit, goals past their date or slipping, and the
-questions asked and not answered (`brain introspect --gaps`). A line is printed
+decisions to review or to revisit, goals past their date or slipping, the
+questions asked and not answered (`brain introspect --gaps`), the weekly
+review (`/reflect save`) once it is due and something new came in since, the
+numbers the last `brain eval` on the brain's own questions put below its
+baseline, and the concepts a live goal or project depends on that still rest
+on one source (`emerging`), and the plans that have stalled (`brain next`: no
+step of a project's `## Plan` closed for stall_days). A note left in inbox/ longer than inbox_wait_days
+shows how many days it has waited (`inbox_waited` in the JSON). A line is printed
 only when there is something on it, with how many and the first five; when
 nothing needs the owner it says so in one line, which is what a scheduled run
 then sends. `needs` in the JSON is how many of the lists hold anything.
@@ -44,7 +51,7 @@ import subprocess
 from files import write_whole
 from names import some
 from refusal import Refused
-from vaultlib import Vault, inbox_notes
+from vaultlib import EVAL_LAST, Vault, inbox_notes
 
 SHOWN = 5  # names printed on a line; --json has them all
 NOTIFIED = os.path.join(".cache", "notified.json")  # what --notify has said today
@@ -60,6 +67,7 @@ def digest(vault):
         "inbox": inbox_notes(vault.root),
         "sleep": [p.rel for p in queue],
         "contradictions": [{"episode": a.rel, "page": b.rel} for a, b in vault.contradiction_queue()],
+        "judged": vault.failed_runs(),
         "rehearse": [p.rel for p in vault.due_for_rehearsal()],
         "reminders": [dict({"text": i["text"], "when": i["when"]},
                            **({"do": i["do"], "state": i["stands"]["state"]} if i["stands"] else {}),
@@ -72,10 +80,31 @@ def digest(vault):
                  if g["state"] in ("past-due", "stale")],
         "at_risk": [{"goal": g["goal"], "days_left": g["days_left"]} for g in goals if g["at_risk"]],
         "gaps": [{"words": g["words"], "asked": g["asked"], "last": g["last"]} for g in vault.unanswered()],
+        "reflect": [due] if (due := vault.review_due()) else [],
+        "eval": eval_fell(vault.root),
+        "thin": [{"page": p.rel, "serves": names} for p, names in vault.thin_purpose()],
+        "stalled": [{"project": p["project"], "step": p["next"]["id"], "text": p["next"]["text"], "days": p["days"]}
+                    for p in vault.plan_report() if p["stalled"]],
     }
     found["needs"] = sum(1 for key, value in found.items() if key != "date" and value)
+    found["inbox_waited"] = [{"note": note, "days": days} for note, days in vault.inbox_waited()]  # ages on a list above
     found["felt"] = felt_about(vault, found)
     return found
+
+
+def eval_fell(root):
+    """The numbers the last `brain eval` on this brain's own questions put below its baseline, each with that run.
+
+    Read from the note eval leaves (EVAL_LAST); none when there is no note, it cannot be read, or nothing fell.
+    """
+    try:
+        with open(os.path.join(root, EVAL_LAST), encoding="utf-8") as fh:
+            note = json.load(fh)
+        fell = note["fell"]
+        run = {"date": note["date"], "questions": note["questions"], "changed": note["changed"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    return [dict(f, **run) for f in fell if isinstance(f, dict)]
 
 
 def felt_about(vault, d):
@@ -163,10 +192,13 @@ def lines_in_turn(d):
     """The lists in the order the work goes: what came in, what sleep owes, what is the owner's, what was asked."""
     return (
         ("senses", "not encoded", d["senses"], "/ingest, or /tend"),
-        ("inbox", "in the inbox", d["inbox"], "/ingest moves them into senses/"),
+        ("inbox", "in the inbox", inbox_said(d), "/ingest moves them into senses/"
+         + ("; days: how long one has waited" if d["inbox_waited"] else "")),
         ("sleep", "awaiting sleep", d["sleep"], "/sleep, or /tend"),
         ("contradictions", "contradictions", [f"{c['episode']} against {c['page']}" for c in d["contradictions"]],
          "/sleep records both sides"),
+        ("judged", "runs judged fail", [f"{r['run']} ({r['verdict']})" for r in d["judged"]],
+         "fix the critic's defects and judge again, or /rollback"),
         ("rehearse", "due to rehearse", d["rehearse"], "/rehearse: yours alone"),
         ("reminders", "reminders due", [f"{r['text']} ({r['when']}" + (f"; do {r['do']}: {r['state']}" if "do" in r else "")
                                         + (f"; for {r['for']}, not reported on" if "for" in r else "") + ")"
@@ -180,7 +212,38 @@ def lines_in_turn(d):
          "nothing done toward them lately"),
         ("gaps", "not answered", [f"{', '.join(g['words'])} ({g['asked']}x)" for g in d["gaps"]],
          "brain introspect --gaps"),
+        ("reflect", "weekly review", [review_said(r) for r in d["reflect"]], "/reflect save"),
+        ("eval", "eval fell", [f"{f['set']} {f['mode']} {f['number']} {f['was']} to {f['now']}" for f in d["eval"]],
+         eval_hint(d["eval"])),
+        ("stalled", "plans stalled", [f"{p['project']}: {'^' + p['step'] if p['step'] else p['text']} ({p['days']} day{'' if p['days'] == 1 else 's'})"
+                                       for p in d["stalled"]], "brain next: close a step, or change the plan"),
+        ("thin", "goal on 1 source", [f"{t['page']} (for {'; '.join(t['serves'])})" for t in d["thin"]],
+         "emerging concepts: a second source firms one up; until then an answer says it rests on one"),
     )
+
+
+def inbox_said(d):
+    """The notes in the inbox, each that has waited too long with its age: `a.md (3 days)`."""
+    waited = {w["note"]: w["days"] for w in d["inbox_waited"]}
+    return [f"{note} ({waited[note]} days)" if note in waited else note for note in d["inbox"]]
+
+
+def eval_hint(fell):
+    """What the eval line asks of the owner: which run said so, and whether the pages changed since the baseline."""
+    if not fell:
+        return ""
+    run = fell[0]
+    hint = f"brain eval on {run['date']}, {run['questions']}, against its baseline"
+    if run["changed"]:
+        return hint + "; the pages changed since the baseline, so it may be them: save a new baseline if so"
+    return hint + "; the engine answers these questions worse: find the change"
+
+
+def review_said(due):
+    """`last 2026-12-01, 15 days ago; 4 new since`, or `none saved yet; 4 new` for a brain that never saved one."""
+    if due["last"] is None:
+        return f"none saved yet; {due['new']} new"
+    return f"last {due['last']}, {due['days']} days ago; {due['new']} new since"
 
 
 def render(d, args):

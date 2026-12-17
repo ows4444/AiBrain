@@ -16,8 +16,8 @@ it or judge it: `/ingest` does that, when they choose to.
 
 ## Workflow
 
-1. `brain capture "<the line>"` writes it to `inbox/<date>-<slug>.md` and
-   prints the path. Nothing else changes: no page, no index entry, and no
+1. `brain capture "<the line>"` writes it to `inbox/<date>-<slug>.md`, under
+   a `title:` taken from its first line, and prints the path. Nothing else changes: no page, no index entry, and no
    log line. The note is logged when `/ingest` moves it into `senses/` and
    encodes it; until then the briefing counts it under Inbox.
 2. Keep their words. Do not summarise, complete, translate or correct the

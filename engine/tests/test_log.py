@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-from support import ENGINE, TODAY, TempBrain, page, vaultlib
+from support import ENGINE, TODAY, TempBrain, page, run_brain, vaultlib
 
 import commands  # noqa: E402  (support puts engine/lib on the path)
 import log  # noqa: E402
@@ -279,3 +279,147 @@ class LogCheck(TempBrain):
     def test_a_brain_with_no_log_has_nothing_to_list(self):
         report = json.loads(self.check("--json")[1])
         self.assertEqual((report["log_unread"], report["log_unresolved"]), ([], []))
+
+
+class Verdicts(TempBrain):
+    """The critic's verdict on a run is a line of the log, so a failed run is still waiting at the next session."""
+
+    RUN = "2026-10-01 09:12 ingest senses/a.md"
+
+    def setUp(self):
+        super().setUp()
+        self.log(f"{self.RUN} -> 1 episode, 2 candidates", "2026-10-01 sleep 3 episodes -> 1 concept")
+
+    def critic(self, run, *result):
+        return commands.call("log", ["critic", run, *(["--result", *result] if result else [])], root=self.root)
+
+    def waiting(self):
+        return commands.call("tend", ["--check"], root=self.root)["judged"]
+
+    def test_a_verdict_names_a_run_the_log_holds_and_says_pass_or_how_many_defects(self):
+        written = self.critic(self.RUN, "fail: 2 defects")
+        self.assertRegex(written["line"], rf"^\d{{4}}-\d\d-\d\d \d\d:\d\d critic {self.RUN} -> fail: 2 defects$")
+        self.critic("2026-10-01 sleep 3 episodes", "pass")  # a line written with no time of day is named without one
+        self.critic(self.RUN, "fail: 1 defect")
+        for run, result, why in (
+                (self.RUN, ["fail"], "--result \"fail: <n> defects\""),
+                (self.RUN, ["fail: 0 defects"], "--result \"pass\""),
+                (self.RUN, ["passed"], "--result \"pass\""),
+                (self.RUN, [], "--result \"pass\""),
+                ("2026-10-01 ingest senses/a.md", ["pass"], "no line of the log is the run"),  # its time left out
+                ("the last run", ["pass"], "no line of the log is the run"),
+                (written["line"].split(" -> ")[0], ["pass"], "no line of the log is the run")):  # a verdict is no run
+            with self.assertRaises(commands.Refused) as refused:
+                self.critic(run, *result)
+            self.assertIn(why, str(refused.exception), (run, result))
+        with self.assertRaises(commands.Refused):
+            commands.call("log", ["critic", self.RUN, "--result", "pass", "--pages", "a"], root=self.root)
+
+    def test_a_fail_waits_until_a_pass_or_a_rollback_closes_it(self):
+        self.critic(self.RUN, "fail: 2 defects")
+        self.assertEqual([(r["run"], r["verdict"]) for r in self.waiting()], [(self.RUN, "fail: 2 defects")])
+        r = subprocess.run([sys.executable, os.path.join(ENGINE, "bin", "brain"), "tend", "--check"], text=True,
+                           capture_output=True, env=dict(os.environ, BRAIN_ROOT=self.root))
+        self.assertIn(f"runs judged fail  1: {self.RUN} (fail: 2 defects)  (fix the critic's defects and judge again, "
+                      "or /rollback)", r.stdout)
+        self.critic(self.RUN, "pass")                                     # fixed, and judged again
+        self.assertEqual(self.waiting(), [])
+        self.critic(self.RUN, "fail: 1 defect")                           # judged once more, and failed
+        self.assertEqual(len(self.waiting()), 1)
+        commands.call("log", ["rollback", self.RUN, "--result", "2 files restored"], root=self.root)
+        self.assertEqual(self.waiting(), [])                              # undone: nothing of it is left to fix
+
+
+class Ratings(TempBrain):
+    """S3: an answer the owner judged is logged with the pages that hold it, and its question joins their own set."""
+
+    QUESTION = "how far apart should study sessions be"
+
+    def setUp(self):
+        super().setUp()
+        self.write("cortex/concepts/spacing-effect.md", page(
+            "concept", "Study spread over days lasts longer than study crammed into one sitting.\n",
+            title="Spacing effect", status="established", created="2026-01-01", updated="2026-01-01"))
+        self.write("cortex/episodes/cepeda-2006.md", page(
+            "episode", "A review of 254 studies of how far apart sessions should be.\n", title="Cepeda 2006",
+            created="2026-01-01", updated="2026-01-01"))
+        self.log = self.write("hippocampus/log.md", HEADER)
+        self.set = os.path.join(self.root, "motor", "eval-questions.json")
+
+    def questions(self):
+        with open(self.set, encoding="utf-8") as fh:
+            return json.load(fh)["questions"]
+
+    def test_a_bad_answer_becomes_a_question_eval_then_asks(self):
+        out = log.write(self.root, "rate", f"bad {self.QUESTION}", pages=["Spacing effect", "cepeda-2006"],
+                        today=TODAY)
+        self.assertEqual(out["line"], f"2026-10-03 rate bad {self.QUESTION} -> [[spacing-effect]], [[cepeda-2006]]")
+        self.assertEqual(out["question"], {"path": os.path.join("motor", "eval-questions.json"), "id": "r01",
+                                           "added": True})
+        self.assertEqual(self.questions(), [{"id": "r01", "question": self.QUESTION,
+                                             "expect": ["spacing-effect", "cepeda-2006"], "rated": "bad",
+                                             "date": "2026-10-03"}])
+        vault = vaultlib.Vault(self.root, today=TODAY)
+        self.assertNotIn(vault.resolve("spacing-effect"), vault.recall_count)  # a rating strengthens nothing
+        run = run_brain(None, "eval", "--root", self.root, "--questions", self.set, "--json")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        result = json.loads(run.stdout)
+        self.assertEqual([r["id"] for r in result["retrieval"]["per_question"]["recall"]], ["r01"])
+        self.assertEqual(result["problems"], [])
+        self.assertEqual(run_brain(self.root, "check", "--json").returncode, 0)  # the set it wrote checks clean
+
+    def test_a_missing_answer_joins_a_set_the_owner_wrote_under_the_next_free_id(self):
+        os.makedirs(os.path.dirname(self.set))
+        with open(self.set, "w", encoding="utf-8") as fh:
+            json.dump({"about": "mine", "questions": [{"id": "r01", "question": "what lasts", "expect": ["cepeda-2006"]},
+                                                      "not a question"]}, fh)
+        run = run_brain(self.root, "log", "rate", "missing", "What does Cepeda say?", "--pages", "cepeda-2006",
+                        today=TODAY)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("added it to your question set as r02 (motor/eval-questions.json): `brain eval --root . "
+                      "--questions motor/eval-questions.json` asks it from now on", run.stdout)
+        self.assertEqual([q["id"] for q in self.questions()[::2]], ["r01", "r02"])
+        self.assertEqual(self.questions()[2]["rated"], "missing")
+        with open(self.set, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["about"], "mine")  # the owner's own words stay
+        # The same question in other spacing and case keeps its place: it is logged, and not added twice.
+        run = run_brain(self.root, "log", "rate", "bad", "what  does cepeda say?", "--pages", "spacing-effect")
+        self.assertIn("the question is in your question set already, as r02", run.stdout)
+        self.assertEqual(len(self.questions()), 3)
+        self.assertEqual(self.questions()[2]["expect"], ["cepeda-2006"])
+        with open(self.log, encoding="utf-8") as fh:
+            self.assertEqual(sum(1 for line in fh if " rate " in line), 2)
+
+    def test_a_dry_run_says_what_it_would_add_and_writes_nothing(self):
+        run = run_brain(self.root, "log", "rate", "bad", self.QUESTION, "--pages", "spacing-effect", "--dry-run")
+        self.assertIn("would add it to your question set as r01", run.stdout)
+        self.assertFalse(os.path.exists(self.set))
+        with open(self.log, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), HEADER)
+        run = run_brain(self.root, "log", "rate", "bad", self.QUESTION, "--pages", "spacing-effect", "--json")
+        self.assertEqual(json.loads(run.stdout)["question"]["id"], "r01")
+
+    def test_a_rating_that_breaks_a_rule_writes_nothing(self):
+        for what, pages, why in (
+                ("fine " + self.QUESTION, ["spacing-effect"], 'a rate line says how the answer was'),
+                ("bad", ["spacing-effect"], 'a rate line says how the answer was'),
+                ("bad " + self.QUESTION, [], "a question no page answers is a gap"),
+                ("bad " + self.QUESTION, ["spacing"], "no page named 'spacing'")):
+            with self.assertRaises(log.Refused) as caught:
+                log.write(self.root, "rate", what, pages=pages, today=TODAY)
+            self.assertIn(why, str(caught.exception), what)
+        os.makedirs(os.path.dirname(self.set))
+        for broken in ("{not json", '{"questions": {}}', "[]"):
+            with open(self.set, "w", encoding="utf-8") as fh:
+                fh.write(broken)
+            with self.assertRaises(log.Refused) as caught:
+                log.write(self.root, "rate", "bad " + self.QUESTION, pages=["spacing-effect"], today=TODAY)
+            self.assertIn("cannot be read as a question set", str(caught.exception), broken)
+        with open(self.log, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), HEADER)
+
+    def test_a_long_question_is_cut_in_the_log_and_kept_whole_in_the_set(self):
+        long = "why " + "and why " * 30 + "does spacing help"
+        out = log.write(self.root, "rate", "missing " + long, pages=["spacing-effect"], today=TODAY)
+        self.assertLess(len(out["line"].split(" -> ")[0]), len(long))
+        self.assertEqual(self.questions()[0]["question"], " ".join(long.split()))

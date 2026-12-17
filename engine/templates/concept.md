@@ -18,6 +18,8 @@ tags: []
 
 ## What supports it
 
+## Where it stops
+
 ## What argues against it
 
 ## Open questions

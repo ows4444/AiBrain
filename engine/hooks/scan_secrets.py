@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PostToolUse: a credential written into the brain is reported at once, never repeated.
+"""PostToolUse: a credential, or a phrase the owner keeps out, written into the brain is reported at once, never repeated.
 
 Runs on every Write or Edit to a folder `brain check --guard` scans: senses/,
 inbox/, cortex/, prefrontal/, hippocampus/, dormant/ and motor/, where a draft
@@ -9,8 +9,13 @@ real input to stop for, and `brain check --guard` lists it. The file is already
 written; the message tells Claude to name the file and kind to the owner, never
 the value. Copies made by shell commands are not seen; `brain check --guard` is.
 
-The patterns are the engine's library (secret_scan), loaded only once the call
-is known to name a watched file. Runs on its own, or as one of gate.py's walls.
+A page written in cortex/, prefrontal/, dormant/ or motor/ is also read for the
+phrases of hippocampus/keep-out.md, the owner's list of words no page may hold
+(names, clients, an embargo): each is reported by its number on that list and
+its line, never by its words. Input in senses/ and inbox/ may hold them.
+
+The patterns are the engine's library (secret_scan, vault_keep_out), loaded only once
+the call is known to name a watched file. Runs on its own, or as one of gate.py's walls.
 """
 import os
 import sys
@@ -30,12 +35,21 @@ def check(data):
     sys.path.insert(0, shared.LIB)
     from secret_scan import scan_file
     found = scan_file(full, personal=False)
-    if not found:
+    if found:
+        where = ", ".join(f"{kind} on line {n}" for kind, _, n in found[:5])
+        return shared.block("scan_secrets", "secret",
+                            f"{rel}: possible credential ({where}). Do not quote it anywhere. Tell the owner the file "
+                            "and the kind, so they remove it at the source and rotate it; run /guard for the full scan.",
+                            detail=f"{rel}: {where}")
+    from vault_keep_out import keep_out_file
+    kept = keep_out_file(shared.ROOT, full, rel)
+    if not kept:
         return None
-    where = ", ".join(f"{kind} on line {n}" for kind, _, n in found[:5])
-    return shared.block("scan_secrets", "secret",
-                        f"{rel}: possible credential ({where}). Do not quote it anywhere. Tell the owner the file and "
-                        "the kind, so they remove it at the source and rotate it; run /guard for the full scan.",
+    where = ", ".join(f"phrase {number} on line {line}" for number, line in kept[:5])
+    return shared.block("scan_secrets", "keep-out",
+                        f"{rel}: words the owner keeps out of every page ({where} of hippocampus/keep-out.md). Do not "
+                        "quote them anywhere. Rewrite the passage by role (a client, a colleague) or take it out, "
+                        "then run `brain check --guard`. The list is the owner's: never edit it to pass.",
                         detail=f"{rel}: {where}")
 
 

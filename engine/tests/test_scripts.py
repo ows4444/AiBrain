@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from support import ENGINE, TODAY, TempBrain, VALID, ago, page, project, run_brain, vaultlib
+from support import ENGINE, TODAY, TempBrain, VALID, ago, page, project, run_brain, tool, vaultlib
 
 import capture  # noqa: E402  (support puts engine/lib on the path)
 import commands  # noqa: E402
@@ -196,7 +196,7 @@ class Scripts(TempBrain):
         self.assertEqual(u["by_month"], {"2026-09": {"ingest": 1}, "2026-10": {"recall": 2, "sleep": 1}})
         self.assertNotIn("recall", u["unused"]["operations"])
         self.assertIn("decide", u["unused"]["operations"])
-        self.assertEqual(u["unused"]["relations"], ["contradicts", "extends", "part-of", "applies"])
+        self.assertEqual(u["unused"]["relations"], ["contradicts", "extends", "part-of", "applies", "supersedes"])
         self.assertEqual(u["unused"]["tags"], ["unverified"])
         self.assertEqual((u["checkpoint"]["inputs"], u["checkpoint"]["sleeps"], u["checkpoint"]["reached"]),
                          (1, 1, False))  # the /explore episode is not an input
@@ -672,12 +672,15 @@ class TendCheck(TempBrain):
             "date": TODAY.isoformat(), "senses": ["senses/new.md"], "inbox": ["note.md"],
             "sleep": ["cortex/episodes/blog.md"],
             "contradictions": [{"episode": "cortex/episodes/blog.md", "page": "cortex/concepts/spacing.md"}],
-            "rehearse": ["cortex/concepts/spacing.md"], "reminders": [{"text": "Renew the domain", "when": ago(2)}],
+            "judged": [], "rehearse": ["cortex/concepts/spacing.md"], "reminders": [{"text": "Renew the domain", "when": ago(2)}],
             "review": [{"page": "cortex/decisions/raise.md", "review": ago(5)}], "revisit": ["cortex/decisions/hire.md"],
             "proposals": [],
             "late": [{"goal": "Move", "state": "past-due", "due": ago(10)}],
             "at_risk": [{"goal": "Hand in", "days_left": 12}],
-            "gaps": [{"words": ["picasso"], "asked": 2, "last": ago(3)}], "needs": 11,
+            "gaps": [{"words": ["picasso"], "asked": 2, "last": ago(3)}],
+            "reflect": [{"last": None, "days": None, "new": 3}], "eval": [], "thin": [], "stalled": [],
+            "needs": 12,  # no digest saved
+            "inbox_waited": [],  # the note came today
             # What the record gives to feel about each list: the strongest toward anything on it, with its cause.
             "felt": {"reminders": {"feeling": "worry", "intensity": 0.43, "target": "Renew the domain",
                                    "why": f"due since {ago(2)}"},
@@ -704,15 +707,109 @@ class TendCheck(TempBrain):
             "  awaiting sleep    1: cortex/episodes/blog.md  (/sleep, or /tend)",
             "  contradictions    1: cortex/episodes/blog.md against cortex/concepts/spacing.md  (/sleep records both sides)",
             "  due to rehearse   1: cortex/concepts/spacing.md  (/rehearse: yours alone)",
-            "  to revisit        1: cortex/decisions/hire.md  (the event the decision named has come)"])
+            "  to revisit        1: cortex/decisions/hire.md  (the event the decision named has come)",
+            "  weekly review     1: none saved yet; 3 new  (/reflect save)"])
         # A feeling moves the order and nothing else: with none felt, the digest is the one it always was.
         calm = tend.digest(vaultlib.Vault(self.root, today=TODAY, tuning={"feeling_floor": 1.0, "feeling_full": 100.0}))
         self.assertEqual((calm["felt"], {k: v for k, v in calm.items() if k != "felt"}),
                          ({}, {k: v for k, v in found.items() if k != "felt"}))
         self.assertEqual([line.split("  ")[1].strip() for line in tend.render(calm, None).splitlines()[1:]],
                          ["not encoded", "in the inbox", "awaiting sleep", "contradictions", "due to rehearse",
-                          "reminders due", "to review", "to revisit", "goals past date", "goals at risk", "not answered"])
+                          "reminders due", "to review", "to revisit", "goals past date", "goals at risk", "not answered",
+                          "weekly review"])
         self.assertEqual(tend.render(calm, None).splitlines()[0], f"tend check, {TODAY.isoformat()}: waiting on you")
+
+    def test_a_note_left_in_the_inbox_shows_how_long_it_has_waited(self):
+        fresh, old = self.write("inbox/fresh.md", "just now\n"), self.write("inbox/old.md", "days ago\n")
+        for path, days in ((fresh, 1), (old, 4)):  # its file's date is the day it landed
+            landed = datetime.datetime.combine(TODAY - datetime.timedelta(days=days), datetime.time(12)).timestamp()
+            os.utime(path, (landed, landed))
+        found = tend.digest(self.brain())
+        self.assertEqual(found["inbox_waited"], [{"note": "old.md", "days": 4}])  # a day is not more than a day
+        self.assertEqual(found["needs"], 1)  # the same notes: the inbox is one list, whatever their ages
+        self.assertEqual(tend.render(found, None).splitlines()[1], "  in the inbox      2: fresh.md, old.md (4 days)  "
+                         "(/ingest moves them into senses/; days: how long one has waited)")
+        self.assertEqual(vaultlib.Vault(self.root, today=TODAY, tuning={"inbox_wait_days": 0}).inbox_waited(),
+                         [("fresh.md", 1), ("old.md", 4)])
+
+    def test_an_eval_that_fell_below_its_baseline_is_named_until_one_does_not(self):
+        self.write("cortex/concepts/spacing.md", page("concept", "Study spread over days lasts longer than cramming.\n",
+                                                      title="Spacing effect", status="established", summary="Spread study lasts.",
+                                                      created=ago(30), updated=ago(30)))
+        questions = self.write("motor/eval-questions.json", json.dumps({"questions": [
+            {"id": "q1", "question": "does study spread over days last", "expect": ["spacing"]}]}))
+        eval_ = ["eval", "--root", self.root, "--questions", questions]
+        self.assertEqual(tend.digest(self.brain())["eval"], [])  # no run yet
+        run_brain(None, *eval_, "--json", today=TODAY)
+        self.assertEqual(tend.digest(self.brain())["eval"], [])  # no baseline to fall below: nothing is noted
+        self.assertFalse(os.path.exists(os.path.join(self.root, ".cache", "eval-last.json")))
+        run_brain(None, *eval_, "--save-baseline", today=TODAY)
+        self.assertEqual(tend.digest(self.brain())["eval"], [])
+        # The baseline, made higher than the brain can reach: as if an engine change had lost the page.
+        baseline = os.path.join(self.root, "motor", "eval-questions-baseline.json")
+        with open(baseline, encoding="utf-8") as fh:
+            base = json.load(fh)
+        base["sets"]["standard"]["recall"]["mrr"] = 1.5
+        with open(baseline, "w", encoding="utf-8") as fh:
+            json.dump(base, fh)
+        run_brain(None, *eval_, "--set", "recall_floor=0.5", today=TODAY)  # a value tried: says nothing of the engine
+        self.assertEqual(tend.digest(self.brain())["eval"], [])
+        run_brain(None, *eval_, today=TODAY)
+        fell = tend.digest(self.brain())["eval"]
+        self.assertEqual([(f["set"], f["mode"], f["number"], f["was"]) for f in fell], [("standard", "recall", "mrr", 1.5)])
+        self.assertEqual((fell[0]["date"], fell[0]["questions"], fell[0]["changed"]),
+                         (TODAY.isoformat(), "motor/eval-questions.json", False))
+        line = [x for x in tend.render(tend.digest(self.brain()), None).splitlines() if "eval fell" in x][0]
+        self.assertEqual(line, f"  eval fell         1: standard recall mrr 1.5 to {fell[0]['now']}  (brain eval on "
+                         f"{TODAY.isoformat()}, motor/eval-questions.json, against its baseline; the engine answers "
+                         "these questions worse: find the change)")
+        self.write("cortex/concepts/spacing.md", page("concept", "Study spread over days lasts longer.\n",
+                                                      title="Spacing effect", status="established", summary="Spread study lasts.",
+                                                      created=ago(30), updated=ago(1)))
+        run_brain(None, *eval_, today=TODAY)
+        self.assertTrue(tend.digest(self.brain())["eval"][0]["changed"])
+        self.assertIn("the pages changed since the baseline", tend.eval_hint(tend.digest(self.brain())["eval"]))
+        run_brain(None, *eval_, "--k", "3", today=TODAY)  # at another k the numbers are not the baseline's
+        self.assertEqual(len(tend.digest(self.brain())["eval"]), 1)
+        run_brain(None, *eval_, "--save-baseline", today=TODAY)  # a new baseline: nothing below it
+        self.assertEqual(tend.digest(self.brain())["eval"], [])
+        self.write(".cache/eval-last.json", "{not json")
+        self.assertEqual(tend.digest(self.brain())["eval"], [])
+
+    def test_a_goal_that_stands_on_a_concept_with_one_source_is_named(self):
+        dates = dict(created=ago(30), updated=ago(30))
+        self.write("cortex/concepts/spacing.md", page("concept", "Study spread over days lasts.\n", title="Spacing effect",
+                                                      status="emerging", summary="Spread study lasts.", **dates))
+        self.write("cortex/concepts/recall.md", page("concept", "Testing yourself helps.\n", title="Retrieval",
+                                                     status="established", summary="Testing helps.", **dates))
+        self.write("cortex/concepts/lone.md", page("concept", "Nothing needs it.\n", title="Lone", status="emerging",
+                                                   summary="Unused.", **dates))
+        ahead = (TODAY + datetime.timedelta(days=60)).isoformat()
+        self.write("OWNER.md", f"# Owner\n\n## Goals\n\n- Pass the exam by {ahead} -> [[spacing]] [[recall]]\n")
+        found = tend.digest(self.brain())
+        self.assertEqual(found["thin"], [{"page": "cortex/concepts/spacing.md", "serves": ["Pass the exam"]}])
+        self.assertIn("  goal on 1 source  1: cortex/concepts/spacing.md (for Pass the exam)  (emerging concepts: a second "
+                      "source firms one up; until then an answer says it rests on one)", tend.render(found, None).splitlines())
+
+    def test_the_weekly_review_is_due_after_review_days_and_only_with_something_new(self):
+        v = self.brain
+        self.assertIsNone(v().review_due())  # an empty brain has nothing to review
+        self.write("cortex/episodes/a.md", page("episode", "One.\n", title="A", created=ago(20), updated=ago(20)))
+        self.assertEqual(v().review_due(), {"last": None, "days": None, "new": 1})
+        self.log(f"{ago(10)} write digest week 39 -> motor/digest.md")
+        self.assertIsNone(v().review_due())  # due, but nothing came in since the last one
+        self.write("cortex/decisions/b.md", page("decision", "Two.\n", title="B", created=ago(2), updated=ago(2)))
+        self.assertEqual(v().review_due(), {"last": ago(10), "days": 10, "new": 1})
+        self.assertEqual(tend.review_said(v().review_due()), f"last {ago(10)}, 10 days ago; 1 new since")
+        lines = [f"{ago(10)} write digest week 39 -> motor/digest.md",
+                 f"{ago(1)} write \"digest week 40\" -> motor/digest-2.md"]    # quoted as the shell may leave it
+        self.log(*lines)
+        self.assertIsNone(v().review_due())  # saved yesterday: not due for review_days
+        self.log(*lines, f"{ago(0)} write essay -> motor/essay.md")         # another write is no review
+        self.assertIsNone(v().review_due())
+        self.write("cortex/episodes/c.md", page("episode", "Three.\n", title="C", created=ago(0), updated=ago(0)))
+        self.assertEqual(vaultlib.Vault(self.root, today=TODAY, tuning={"review_days": 1}).review_due(),
+                         {"last": ago(1), "days": 1, "new": 1})
 
     def test_what_was_done_well_moves_nothing_up(self):
         # Satisfaction asks for nothing to be done, so it orders no list: only the feelings that call do.
@@ -736,10 +833,10 @@ class TendCheck(TempBrain):
                     for folder, dirs, names in os.walk(self.root) for name in names if ".cache" not in folder}
 
         before = on_disk()
-        r = run_brain(self.root, "tend", "--check")
+        r = run_brain(self.root, "tend", "--check", today=TODAY)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("  not encoded       1: senses/new.md  (/ingest, or /tend)\n", r.stdout)
-        self.assertEqual(json.loads(run_brain(self.root, "tend", "--check", "--json").stdout)["needs"], 11)
+        self.assertEqual(json.loads(run_brain(self.root, "tend", "--check", "--json", today=TODAY).stdout)["needs"], 12)
         self.assertEqual(on_disk(), before)  # no page, no log line, no index: nothing but the search cache
         r = run_brain(self.root, "tend")
         self.assertEqual((r.returncode, r.stdout), (1, ""))
@@ -754,6 +851,146 @@ class TendCheck(TempBrain):
                       "and 2 more  (/ingest, or /tend)\n", run_brain(self.root, "tend", "--check").stdout)
 
 
+# A stand-in for `claude plugin ...`, as far as install.sh relies on it. Its state is a JSON file:
+# the marketplaces, the installs (each with the folder it was installed from) and every call made.
+# An install loads only while its marketplace is registered from an existing folder, the one it was
+# installed from: a moved clone leaves it failing until it is installed again, and installing over
+# it changes nothing. FAKE_CLAUDE=old answers --json with text, as a Claude Code without it would.
+FAKE_CLAUDE = """import json, os, sys
+state_file = os.environ["FAKE_CLAUDE_STATE"]
+with open(state_file) as fh:
+    state = json.load(fh)
+args = sys.argv[2:]
+state["calls"].append(" ".join(args))
+def save(code=0):
+    with open(state_file, "w") as fh:
+        json.dump(state, fh)
+    sys.exit(code)
+if os.environ.get("FAKE_CLAUDE") == "old" and "--json" in args:
+    print("Configured marketplaces:")
+    save()
+market = next((m for m in state["marketplaces"] if m["name"] == "aibrain"), None)
+if args == ["marketplace", "list", "--json"]:
+    print(json.dumps(state["marketplaces"]))
+elif args[:2] == ["marketplace", "add"]:
+    if market:
+        save(1)
+    state["marketplaces"].append({"name": "aibrain", "source": "directory", "path": args[2]})
+elif args == ["marketplace", "remove", "aibrain"]:
+    state["marketplaces"].remove(market)
+elif args == ["marketplace", "update", "aibrain"]:
+    save(0 if os.path.isdir(market["path"]) else 1)
+elif args == ["list", "--json"]:
+    def errors(p):
+        good = market and os.path.isdir(market["path"]) and p["from"] == market["path"]
+        return [] if good else ["Marketplace aibrain failed to load: cache-miss"]
+    print(json.dumps([{"id": p["id"], "scope": p["scope"], "errors": errors(p)} for p in state["plugins"]]))
+elif args == ["install", "aibrain@aibrain"]:
+    if not market:
+        save(1)
+    if not any(p["scope"] == "user" for p in state["plugins"]):
+        state["plugins"].append({"id": "aibrain@aibrain", "scope": "user",
+                                 "from": os.environ.get("FAKE_CLAUDE_BREAKS", market["path"])})
+elif args == ["uninstall", "aibrain@aibrain"]:
+    state["plugins"] = [p for p in state["plugins"] if p["scope"] != "user"]
+else:
+    sys.exit("fake claude: unexpected arguments: " + " ".join(args))
+save()
+"""
+
+
+class Installer(unittest.TestCase):
+    """install.sh step 3: the plugin is registered from this folder and loads, whatever was there before."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp)
+        # A copy of the installer in a folder of its own: its `brain` is a stub that passes (python3 runs it),
+        # so step 6 runs no tests.
+        self.root = os.path.join(self.tmp, "brain")
+        for stub in ("engine/bin/brain", "engine/githooks/pre-commit"):
+            os.makedirs(os.path.dirname(os.path.join(self.root, stub)), exist_ok=True)
+            with open(os.path.join(self.root, stub), "w", encoding="utf-8") as fh:
+                fh.write("pass\n")
+        shutil.copy(os.path.join(os.path.dirname(ENGINE), "install.sh"), self.root)
+        self.here = os.path.realpath(self.root)
+        self.bin = tool(os.path.join(self.tmp, "bin"), "claude", FAKE_CLAUDE)
+        self.state = os.path.join(self.tmp, "claude.json")
+        self.elsewhere = os.path.join(self.tmp, "other-clone")
+
+    def given(self, folder=None, installed_from=None):
+        marketplaces = [{"name": "aibrain", "source": "directory", "path": folder}] if folder else []
+        plugins = [{"id": "aibrain@aibrain", "scope": "user", "from": installed_from}] if installed_from else []
+        with open(self.state, "w", encoding="utf-8") as fh:
+            json.dump({"marketplaces": marketplaces, "plugins": plugins, "calls": []}, fh)
+
+    def install(self, **env):
+        env = dict(os.environ, PATH=self.bin + os.pathsep + os.environ["PATH"], HOME=self.tmp,
+                   FAKE_CLAUDE_STATE=self.state, **env)
+        r = subprocess.run(["sh", os.path.join(self.root, "install.sh"), "--no-path", "--no-hook"],
+                           capture_output=True, text=True, env=env)
+        with open(self.state, encoding="utf-8") as fh:
+            self.after = json.load(fh)
+        return r
+
+    def assertLoadsFromHere(self, r):
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("AiBrain is installed.", r.stdout)
+        self.assertEqual([m["path"] for m in self.after["marketplaces"]], [self.root])
+        self.assertEqual([p["from"] for p in self.after["plugins"]], [self.root])
+
+    def test_a_registration_from_a_folder_that_is_gone_is_made_again_from_here(self):
+        gone = os.path.join(self.tmp, "Demo", "AiBrain")  # the clone was moved from here
+        self.given(folder=gone, installed_from=gone)
+        r = self.install()
+        self.assertLoadsFromHere(r)
+        self.assertIn(f"registered from {os.path.realpath(gone)}, which no longer exists; registering it from {self.root} instead",
+                      r.stdout)
+        self.assertIn("listed but does not load (Marketplace aibrain failed to load: cache-miss); reinstalling",
+                      r.stdout)
+        self.assertNotIn("already installed", r.stdout)
+        self.assertEqual(self.after["calls"][1:], ["marketplace remove aibrain", f"marketplace add {self.root}",
+                                                   "list --json", "uninstall aibrain@aibrain",
+                                                   "install aibrain@aibrain", "list --json"])
+
+    def test_a_registration_from_another_clone_moves_here(self):
+        os.makedirs(self.elsewhere)
+        self.given(folder=self.elsewhere, installed_from=self.elsewhere)
+        r = self.install()
+        self.assertLoadsFromHere(r)
+        self.assertIn(f"registered from {os.path.realpath(self.elsewhere)}; registering it from", r.stdout)
+        self.assertNotIn("no longer exists", r.stdout)
+
+    def test_a_first_install_then_a_second_run_that_changes_nothing(self):
+        self.given()
+        r = self.install()
+        self.assertLoadsFromHere(r)
+        self.assertEqual(self.after["calls"], ["marketplace list --json", f"marketplace add {self.root}",
+                                               "list --json", "install aibrain@aibrain", "list --json"])
+        self.given(folder=self.root, installed_from=self.root)
+        r = self.install()
+        self.assertLoadsFromHere(r)
+        self.assertIn("already registered from here; refreshing", r.stdout)
+        self.assertIn("Plugin aibrain@aibrain already installed", r.stdout)
+        self.assertEqual(self.after["calls"], ["marketplace list --json", "marketplace update aibrain",
+                                               "list --json", "list --json"])
+
+    def test_an_install_that_still_does_not_load_is_not_called_installed(self):
+        self.given()
+        r = self.install(FAKE_CLAUDE_BREAKS="/nowhere")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("install: plugin aibrain@aibrain does not load (failed: Marketplace aibrain failed to load: "
+                      "cache-miss); see: claude plugin list", r.stderr)
+        self.assertNotIn("AiBrain is installed.", r.stdout)
+
+    def test_a_claude_without_json_lists_stops_the_install(self):
+        self.given()
+        r = self.install(FAKE_CLAUDE="old")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("could not read Claude Code's marketplaces", r.stderr)
+        self.assertEqual(self.after["calls"], ["marketplace list --json"])
+
+
 class Capture(TempBrain):
     """`brain capture`: one line kept for later, in inbox/, and nothing else touched."""
 
@@ -763,15 +1000,32 @@ class Capture(TempBrain):
         note = f"inbox/{day}-look-up-the-sm-2-intervals.md"
         self.assertEqual((r.returncode, r.stdout), (0, f"captured: {note} (/ingest encodes it)\n"))
         with open(os.path.join(self.root, note), encoding="utf-8") as fh:
-            self.assertEqual(fh.read(), "Look up the SM-2 intervals again; see https://example.org/sm2\n")  # as it was given
+            self.assertEqual(fh.read(), '---\ntitle: "Look up the SM-2 intervals again; see https://example.org/sm2"\n'
+                                        "---\nLook up the SM-2 intervals again; see https://example.org/sm2\n")  # as given
         self.assertIn("Inbox: 1 notes waiting", self.run_hook("wake_up.py", {}).stdout)
         self.assertIn("inbox 1", run_brain(self.root, "statusline").stdout)
         again = capture.capture(self.root, "Look up the SM-2 intervals: a second thought")  # the same first words
-        self.assertEqual(again, {"note": f"inbox/{day}-look-up-the-sm-2-intervals-2.md", "bytes": 45})
+        self.assertEqual(again, {"note": f"inbox/{day}-look-up-the-sm-2-intervals-2.md", "bytes": 107})
         self.assertEqual(set(os.listdir(os.path.join(self.root, "inbox"))), {os.path.basename(note),
                                                                              os.path.basename(again["note"])})
         self.assertFalse(os.path.exists(os.path.join(self.root, "hippocampus", "log.md")))  # no log line: no memory yet
         self.assertEqual(capture.capture(self.root, "¿?", today=TODAY)["note"], "inbox/2026-10-03-note.md")  # no word to name it by
+
+    def test_a_captured_note_becomes_an_episode_titled_by_its_first_line(self):
+        # /ingest moves the note into senses/ as it is, then runs `brain new episode --from` on it.
+        note = capture.capture(self.root, "Sleep after study  keeps more of it\nfrom the lecture on Tuesday")["note"]
+        os.makedirs(os.path.join(self.root, "senses"))
+        os.rename(os.path.join(self.root, note), os.path.join(self.root, "senses", "sleep.md"))
+        r = run_brain(self.root, "new", "episode", "--from", "senses/sleep.md")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("created cortex/episodes/sleep-after-study-keeps-more-of-it.md", r.stdout)
+        with open(os.path.join(self.root, "cortex", "episodes", "sleep-after-study-keeps-more-of-it.md"),
+                  encoding="utf-8") as fh:
+            self.assertIn("title: Sleep after study keeps more of it\n", fh.read())
+        # A long line is cut at a word; one with no word break is cut where it reaches the limit.
+        self.assertEqual(capture.title_of("word " * 20), "word " * 13 + "word…")
+        self.assertEqual(capture.title_of("x" * 90), "x" * 70 + "…")
+        self.assertEqual(capture.title_of("a" * 66 + ", and more"), "a" * 66 + "…")
 
     def test_an_empty_line_and_a_credential_are_refused(self):
         for text, why in (("   ", "brain capture: nothing to capture: give the line to keep"),
@@ -890,6 +1144,32 @@ class NewPage(TempBrain):
         again = self.new("episode", "--from", "senses/2026-10-01-post.md")
         self.assertEqual(again.returncode, 1)
         self.assertIn("already exists", again.stderr)
+
+    def test_a_procedure_is_a_page_of_its_own_type(self):
+        # N1.1: how the owner does one thing, in cortex/procedures/, held to the contracts as a concept is.
+        r = self.new("procedure", "--title", "Weekly review", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        path = json.loads(r.stdout)["page"]
+        self.assertEqual(path, "cortex/procedures/weekly-review.md")
+        with open(os.path.join(self.root, path), encoding="utf-8") as fh:
+            text = fh.read()
+        fields, body = vaultlib.parse_frontmatter(text)
+        self.assertEqual((fields["type"], fields["status"]), ("procedure", "emerging"))
+        self.assertEqual([line[3:] for line in body.splitlines() if line.startswith("## ")],
+                         ["When to use it", "Steps", "Pitfalls", "Where it stops", "Sources"])
+        self.write(path, page("procedure", "## Steps\n\n1. Read the week's episodes.\n", title="Weekly review",
+                              status="established", summary="How the owner reviews a week.",
+                              created="2026-10-01", updated="2026-10-01"))
+        self.assertEqual(json.loads(run_brain(self.root, "check", "--json").stdout)["schema"], [])
+        run_brain(self.root, "index")
+        with open(os.path.join(self.root, "hippocampus", "index.md"), encoding="utf-8") as fh:
+            self.assertIn("## Procedures\n\n- [[weekly-review]] - How the owner reviews a week.", fh.read())
+        found = json.loads(run_brain(self.root, "search", "reviews a week", "--type", "procedure", "--json").stdout)
+        self.assertEqual([row["page"] for row in found["results"]], [path])
+        self.write(path, page("procedure", "Steps.\n", title="Weekly review", status="draft",
+                              created="2026-10-01", updated="2026-10-01"))
+        self.assertIn("procedure 'status' must be one of emerging, established",
+                      json.loads(run_brain(self.root, "check", "--json").stdout)["schema"][0]["problems"])
 
     def test_title_from_a_heading_other_types_and_refusals(self):
         self.write("senses/note.md", "---\ndate: 2026-10-05\n---\n# A plain note\n\ntext\n")

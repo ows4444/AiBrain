@@ -20,6 +20,12 @@ only when the write is what leaves it so: a new page, or a scaffold whose
 sections are being filled. Pages from before the field existed stay editable;
 `brain check` lists them.
 
+An episode that passes is then read for its quotations, on the second pass
+only: each must be in the episode's input word for word, where it says
+(`brain quotes`). One that is not is said at once, so it is fixed in the same
+turn; the page is written either way, since a page being filled in an Edit
+at a time can hold a quotation still being copied.
+
 Pages written another way are caught by `brain check`, which /commit runs.
 
 The contract itself is the engine's library (vaultlib), loaded only once the
@@ -99,7 +105,28 @@ def written(data):
         return None
     full, rel, is_project = found
     with open(full, encoding="utf-8", errors="replace") as fh:
-        return verdict(rel, problems_in(library(), fh.read(), rel, is_project), rel)
+        text = fh.read()
+    lib = library()
+    return verdict(rel, problems_in(lib, text, rel, is_project), rel) or quoted(lib, full, rel, text)
+
+
+def quoted(lib, full, rel, text):
+    """A Verdict when an episode's quotations are not in its input as `brain quotes` reads them, else None."""
+    if rel == CHARACTER_FILE or rel.split(os.sep)[0] != "cortex":
+        return None
+    page = lib.Page(full, rel.replace(os.sep, "/"), text)
+    if page.type != "episode":
+        return None
+    import quotes  # beside vaultlib, in the library the first pass put on the path
+    wrong = quotes.check(ROOT, [page])["problems"]
+    if not wrong:
+        return None
+    said = "; ".join(f"line {p['line']}: {p['kind']}" + (f' "{p["quote"]}"' if p["quote"] else "") + f": {p['why']}"
+                     for p in wrong[:5])
+    return shared.block("validate_page", "quotes",
+                        f"{rel}: {said}. A quotation is the input's words as they stand, cut only with ...; fix the "
+                        "episode, never the input, or take the quotation marks off. `brain quotes` lists them all.",
+                        detail=f"{rel}: {len(wrong)} quotations")
 
 
 if __name__ == "__main__":

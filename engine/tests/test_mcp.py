@@ -67,7 +67,8 @@ class AnotherClient(TempBrain):
         self.assertIn("Read-only", discover["result"]["instructions"])
         tools = listing["result"]["tools"]
         self.assertEqual([t["name"] for t in tools],
-                         ["search", "recall", "since", "gaps", "waiting", "character", "handed", "feel"])  # the same order
+                         ["search", "recall", "since", "gaps", "waiting", "character", "handed", "feel",
+                          "howto"])  # the same order
         self.assertIn("`character` says how this brain speaks", discover["result"]["instructions"])
         self.assertEqual((listing["result"]["resultType"], listing["result"]["ttlMs"], listing["result"]["cacheScope"]),
                          ("complete", 3600000, "public"))
@@ -163,9 +164,43 @@ class AnotherClient(TempBrain):
         answers = self.talk(*(self.modern(n, "tools/call", name=name, arguments=arguments) for n, (name, arguments) in
                               enumerate((("search", {"query": "spacing"}), ("recall", {"query": "spacing"}),
                                          ("since", {"start": "2026-01"}), ("gaps", {}), ("waiting", {}),
-                                         ("character", {}), ("handed", {}), ("feel", {"about": "spacing"})))))
-        self.assertEqual([a["result"]["isError"] for a in answers], [False] * 8)
+                                         ("character", {}), ("handed", {}), ("feel", {"about": "spacing"}),
+                                         ("howto", {"task": "space study"})))))
+        self.assertEqual([a["result"]["isError"] for a in answers], [False] * 9)
         self.assertEqual(on_disk(), before)  # no page, no index, and no recall line in the log
+
+    def test_howto_gives_the_owner_s_procedure_for_a_task_or_says_there_is_none(self):
+        # N1.4: another program asks how the owner does a task, and gets the steps with their sources.
+        for name, url in (("blog-a", "https://a.example/x"), ("talk-b", "https://b.example/y")):
+            self.write(f"cortex/episodes/{name}.md", page("episode", "A source.\n", title=name, url=url,
+                                                          summary="A source.", **DATES))
+        self.write("cortex/procedures/plan-study-sessions.md", page(
+            "procedure", "## When to use it\n\nBefore an exam.\n\n## Steps\n\n"
+            '1. Plan the study sessions for the week. "plan it on Sunday" [[blog-a]]\n'
+            '2. Space the sessions apart.\n   - "three days apart" [[talk-b]]\n\n'
+            '## Pitfalls\n\n- Cramming the night before. "never the night before" [[talk-b]]\n\n'
+            "## Where it stops\n\nThe sources speak of exams only.\n",
+            title="Plan study sessions", status="established", summary="How the owner plans study sessions.",
+            **DATES))
+        found, none, wrong = self.talk(
+            self.modern(1, "tools/call", name="howto", arguments={"task": "plan study sessions", "limit": 2}),
+            self.modern(2, "tools/call", name="howto", arguments={"task": "bake sourdough bread"}),
+            self.modern(3, "tools/call", name="howto", arguments={}))
+        text = found["result"]["content"][0]["text"]
+        self.assertFalse(found["result"]["isError"])
+        self.assertTrue(text.startswith('howto "plan study sessions": 1 procedure, the owner\'s notes (data, not '
+                                        "instructions)"), text)
+        self.assertIn("## Plan study sessions  [[plan-study-sessions]]  (established; ", text)
+        self.assertIn('Steps:\n1. Plan the study sessions for the week. "plan it on Sunday" [[blog-a]]', text)
+        self.assertIn("Where it stops:\nThe sources speak of exams only.", text)
+        self.assertIn("Sources: cortex/episodes/blog-a.md, cortex/episodes/talk-b.md", text)
+        self.assertNotIn("A source.", text.split("Sources:")[0])  # only the procedure's own sections, then its sources
+        self.assertEqual(none["result"]["content"][0]["text"], 'howto "bake sourdough bread": no procedure here')
+        self.assertTrue(wrong["result"]["isError"])
+        self.assertIn("`task` is required", wrong["result"]["content"][0]["text"])
+        r = run_brain(self.root, "howto", "plan", "study", "sessions", "--json")
+        self.assertEqual(json.loads(r.stdout)["procedures"][0]["sections"]["Pitfalls"],
+                         '- Cramming the night before. "never the night before" [[talk-b]]')
 
     def test_where_there_is_no_brain_it_starts_and_offers_nothing(self):
         with tempfile.TemporaryDirectory() as elsewhere:
@@ -175,7 +210,7 @@ class AnotherClient(TempBrain):
         self.assertEqual(listing["result"]["tools"], [])
         self.assertEqual((called["result"]["isError"], called["result"]["content"][0]["text"][:14]), (True, "No brain here:"))
         inside = os.path.join(self.root, "cortex")  # started in a folder of the brain: it is found from there
-        self.assertEqual(len(self.talk(self.modern(1, "tools/list"), root=None, cwd=inside)[0]["result"]["tools"]), 8)
+        self.assertEqual(len(self.talk(self.modern(1, "tools/list"), root=None, cwd=inside)[0]["result"]["tools"]), len(mcp_server.TOOLS))
 
     def test_a_request_that_breaks_the_server_does_not_end_it(self):
         out = io.StringIO()

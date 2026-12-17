@@ -17,6 +17,11 @@ was worth keeping, and until now nothing moved one back.
 The move is logged before it is made, and the page comes back as it was:
 restoring does not rewrite it.
 
+## Reads
+
+- `brain search --dormant`, `brain restore --dry-run`, `brain check`; the page restored and the pages that link it
+- **Not** other pages in `dormant/`, nor `senses/`
+
 ## Workflow
 
 1. **Find it** when the name is not certain: `brain search "<words>" --dormant`.

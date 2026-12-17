@@ -1,9 +1,9 @@
 """Find pages: by their words (search), or by words and then association (recall).
 
 Usage:
-    brain search QUERY... [--type TYPE ...] [--dormant] [--limit N] [--json]
+    brain search QUERY... [--type TYPE ...] [--dormant] [--limit N] [--as-of DATE] [--json]
     brain recall QUERY... [--type TYPE ...] [--also WORDING ...] [--project NAME] [--hops N] [--dormant] [--limit N]
-                          [--all] [--json]
+                          [--all] [--as-of DATE] [--json]
 
 Both take --type (only pages of that type; repeat it for more), --dormant
 (the pages in dormant/ too) and --limit. --also, --project, --hops and --all
@@ -17,7 +17,8 @@ recall  search hits seed an activation that spreads along links (typed links
         and pairs recalled together before carry more), so pages one or two
         links from the words can come back. Each page shows how it was
         reached, its confidence (sources behind it) and flags: named,
-        disputed, contradicted, stale (ask the owner whether it still holds),
+        disputed, unverified (say so), contradicted, stale (ask the owner
+        whether it still holds),
         generated, dormant. A page is `named` when the question is its name
         (`what is X?`, and a page called X): it is the question's subject,
         so it is listed first whatever its score, and never cut.
@@ -44,6 +45,12 @@ recall  search hits seed an activation that spreads along links (typed links
         says so in one line and lists nothing. --all turns both off; use it
         before concluding that no page answers. (0.4, the two hops and the
         rest are thresholds: a brain may hold its own in hippocampus/tuning.md.)
+as-of   both take --as-of DATE: "what did I believe then?". The pages are read
+        as the brain's git repository held them in its last commit on or before
+        that day (cortex/, prefrontal/, dormant/, hippocampus/ and the owner's
+        pages, nothing else), and that day is taken as today, so the log, the
+        flags and a time in the question are that day's too. What was never
+        committed is not there. The result names the commit read.
 held    both also list ideas held on an episode (named by a source, no page
         yet) that the question names: the idea's one line, its episode and
         how many sources name it. An answer may use the line, citing the
@@ -52,8 +59,19 @@ held    both also list ideas held on an episode (named by a source, no page
 Reads only, apart from the search cache (.cache/, see `brain cache`). It never writes the log: the skill that answers from these pages
 logs `DATE recall <question> -> [[page]], ...` for the pages that contributed.
 """
+import contextlib
+import io
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+
 from refusal import Refused
-from vaultlib import PAGE_TYPES, Vault
+from vaultlib import CHARACTER_FILE, OWNER_FILE, PAGE_TYPES, Vault, parse_date
+
+# What a past version of the brain is read from: the folders and pages a Vault reads, and nothing else.
+AS_OF_PATHS = ("cortex/", "prefrontal/", "dormant/", "hippocampus/", OWNER_FILE, CHARACTER_FILE, "CLAUDE.md")
 
 # The flags that are recall's alone: (the flag, whether a run was given it, what recall does with it and search does not).
 RECALL_ONLY = (
@@ -76,7 +94,8 @@ def recall_rows(vault, query, project=None, limit=10, hops=None, dormant=False, 
     return [{"page": r["page"].rel, "title": r["page"].title, "type": r["page"].type, "score": r["score"],
              "summary": r["page"].summary,
              "hop": r["hop"], "from": r["from"].rel, "confidence": r["confidence"], "flags": r["flags"],
-             "against": [p.rel for p in r["against"]], "section": r["section"]}
+             "against": [p.rel for p in r["against"]], "section": r["section"],
+             "replaced_by": r["replaced_by"].rel if r["replaced_by"] else None}
             for r in rows]
 
 
@@ -106,6 +125,50 @@ def arguments(ap):
     ap.add_argument("--limit", type=int, default=10)
     ap.add_argument("--all", action="store_true", dest="everything",
                     help="recall: every row, however weak, and no abstaining")
+    ap.add_argument("--as-of", dest="as_of", metavar="DATE",
+                    help="the pages as the brain's last commit on or before DATE held them")
+
+
+def git(root, *args, text=True):
+    """git in the brain's folder: (whether it worked, its output)."""
+    try:
+        r = subprocess.run(["git", "-C", root, *args], capture_output=True, text=text, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False, ""
+    return r.returncode == 0, r.stdout
+
+
+@contextlib.contextmanager
+def as_of(root, given):
+    """(the folder holding the brain as its last commit on or before the day held it, the day, {date, commit,
+    committed}); Refused for a day that is no date, a brain with no git history, or a day before its first commit.
+
+    Only AS_OF_PATHS are taken out of the commit, each a plain file or folder under its own name. The folder is
+    removed when the block ends.
+    """
+    day = parse_date(given)
+    if day is None:
+        raise Refused(f"--as-of: '{given}' is no date (YYYY-MM-DD)")
+    worked, found = git(root, "log", "-1", f"--before={day.isoformat()}T23:59:59", "--format=%H %cs", "HEAD")
+    if not worked:
+        raise Refused("--as-of: the brain is not a git repository with commits, so there is no earlier version to read")
+    if not found.strip():
+        raise Refused(f"--as-of: no commit on or before {day.isoformat()}; the brain's history starts later")
+    commit, committed = found.split()
+    worked, archive = git(root, "archive", "--format=tar", commit, text=False)
+    folder = tempfile.mkdtemp(prefix="brain-as-of-")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            kept = [m for m in tar.getmembers() if (m.isfile() or m.isdir()) and ".." not in m.name.split("/")
+                    and not m.name.startswith("/") and m.name.startswith(AS_OF_PATHS)]
+            if not any(m.isfile() for m in kept):
+                raise Refused(f"--as-of: commit {commit[:7]} ({committed}) holds no page of the brain")
+            tar.extractall(folder, members=kept)
+        for name in ("cortex", "hippocampus"):  # git keeps no empty folder, and a brain has both
+            os.makedirs(os.path.join(folder, name), exist_ok=True)
+        yield folder, day, {"date": day.isoformat(), "commit": commit[:7], "committed": committed}
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def run(root, args):
@@ -114,7 +177,17 @@ def run(root, args):
         for flag, given, does in RECALL_ONLY:
             if given(args):
                 raise Refused(f"brain search: {flag} is for recall, {does}")
-    vault = Vault(root)
+    if args.as_of is None:
+        return found(Vault(root), args)
+    try:
+        with as_of(root, args.as_of) as (folder, day, read):
+            return dict(found(Vault(folder, today=day), args), as_of=read)
+    except Refused as why:
+        raise Refused(f"brain {args.mode} {why}") from None
+
+
+def found(vault, args):
+    """What search or recall finds in this vault: the result `run` returns."""
     query = " ".join(args.query)
     also = [w.strip() for w in args.also if w.strip()]
     if args.mode == "search":
@@ -129,7 +202,10 @@ def run(root, args):
     weak = ([p.rel for p, _ in vault.search(query, types=args.types, dormant=args.dormant, limit=3)]
             if args.mode == "recall" and not rows and not args.everything else [])
     held = held_rows(vault, query)
-    return dict({"query": query, "mode": args.mode, "results": rows}, **({"also": also} if also else {}),
+    read = vault.time_read(query, args.dormant) if args.mode == "recall" else None
+    dated = {"window": {"from": read[0][0].isoformat(), "to": read[0][1].isoformat(), "read": read[0][2],
+                        "pages": len(read[1])}} if read else {}
+    return dict({"query": query, "mode": args.mode, "results": rows}, **dated, **({"also": also} if also else {}),
                 **({"weak": weak} if weak else {}), **({"held": held} if held else {}))
 
 
@@ -145,8 +221,13 @@ def nothing_said(result, args):
 
 def head_said(result, args):
     """The command and the question, the project a recall leaned toward, and each other wording it was asked in."""
+    window = result.get("window")
     return ([f'{result["mode"]}: "{result["query"]}"' + (f"  [project {args.project}]" if args.project else "")]
-            + [f'  also asked as: "{wording}"' for wording in result.get("also", [])])
+            + then_said(result, args)
+            + [f'  also asked as: "{wording}"' for wording in result.get("also", [])]
+            + ([f'  dated {window["from"]} to {window["to"]} ("{window["read"]}"): {window["pages"]} '
+                + ("episode or decision" if window["pages"] == 1 else "episodes or decisions")
+                + " came in then, flagged dated"] if window else []))
 
 
 def reached_said(r):
@@ -155,6 +236,8 @@ def reached_said(r):
     conf = f"{r['confidence']['level']}: {r['confidence']['why']}" if r["confidence"] else "dormant"
     return ([f"{how}; {conf}" + (f"; {', '.join(r['flags'])}" if r["flags"] else "")]
             + ([f"the opposite is said by: {', '.join(r['against'])}"] if r["against"] else [])
+            + ([f"replaced by: {r['replaced_by']} (read it first; this is what it took the place of)"]
+               if r.get("replaced_by") else [])
             + (["read first: ## {heading} (lines {line}-{end})".format(**r["section"])] if r["section"] else []))
 
 
@@ -186,8 +269,14 @@ def stale_said(result, args):
 # What the text holds, in the order it is printed, for each way a run can end: a recall that found too little
 # of the question, a run that found nothing, and one that found pages. Each part is a function of the result
 # and the arguments and gives its lines, none when it has nothing to say. The held ideas are said in all three.
-WEAK = (weak_said, held_said)
-NOTHING = (nothing_said, held_said)
+def then_said(result, args):
+    """Where nothing is listed: which version of the brain was read, when it was an earlier one (--as-of)."""
+    then = result.get("as_of")
+    return [f"  as of {then['date']}: the pages as commit {then['commit']} ({then['committed']}) held them"] if then else []
+
+
+WEAK = (weak_said, then_said, held_said)
+NOTHING = (nothing_said, then_said, held_said)
 FOUND = (head_said, rows_said, cut_said, held_said, stale_said)
 
 

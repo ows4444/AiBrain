@@ -19,6 +19,11 @@ merges, schema pages, a salience of 4 or more, settling a contradiction.
 It never rehearses: `/rehearse` tests the owner's memory, so nothing can do
 it for them.
 
+## Reads
+
+- `brain statusline` and `brain check`, and what the agents return
+- **Not** the inputs and pages the agents work on: a second reader in this session hides what the agent did, and fills the context it was there to spare
+
 ## Steps
 
 1. **Count.** `brain statusline` gives `senses` (input not encoded), `inbox`

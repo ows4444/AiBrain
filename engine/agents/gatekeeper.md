@@ -4,6 +4,7 @@ description: Reads the pages chosen for an export in a clean context and says wh
 skills: [aibrain:guard]
 tools: Read, Glob, Grep, Bash
 model: inherit
+group: judges
 ---
 
 You say what is in the pages the owner chose, before they leave. You change

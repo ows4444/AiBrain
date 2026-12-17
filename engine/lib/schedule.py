@@ -28,6 +28,13 @@ On macOS it is a launchd job of your own user, `~/Library/LaunchAgents/
 com.aibrain.tend.<id>.plist`, one for each brain, started at login. Elsewhere
 nothing is installed: the cron line that does the same is printed.
 
+macOS keeps ~/Desktop, ~/Documents and ~/Downloads from a background job
+until its Python has Full Disk Access (System Settings > Privacy & Security),
+and refuses each run with "Operation not permitted". `--set` warns when the
+brain is in one of them, and `brain schedule` reads the job's own log
+(.cache/schedule.log) and says when the last run was refused that way: the
+job is set, and runs nothing.
+
 Its limit: a machine that is asleep or off runs it when it wakes, so a reminder
 can be shown late. A reminder closed with its day records how late (`brain
 introspect --remind`). It installs a job on this machine and nothing in the
@@ -83,6 +90,34 @@ def stale(program):
     return f"{gone[0]} is no longer there, so it runs nothing" if gone else ""
 
 
+# The folders macOS keeps from a background job until its interpreter has Full Disk Access.
+PROTECTED = ("Desktop", "Documents", "Downloads")
+REFUSED = "Operation not permitted"
+LOG = os.path.join(".cache", "schedule.log")
+
+
+def protected(root):
+    """The folder of the home that macOS keeps from background jobs and that holds the brain, or ""."""
+    home = os.path.realpath(os.path.expanduser("~"))
+    here = os.path.realpath(root)
+    return next((name for name in PROTECTED if here == os.path.join(home, name)
+                 or here.startswith(os.path.join(home, name) + os.sep)), "")
+
+
+def blocked(root):
+    """Why the job's last run did nothing, when macOS refused it (the last line of its log), or ""."""
+    try:
+        with open(os.path.join(root, LOG), "rb") as fh:
+            fh.seek(max(os.path.getsize(fh.name) - 4096, 0))
+            lines = [line for line in fh.read().decode("utf-8", "replace").splitlines() if line.strip()]
+    except OSError:
+        return ""
+    if lines and REFUSED in lines[-1]:
+        return (f"macOS refused its last run ({REFUSED}): give {sys.executable} Full Disk Access in System Settings > "
+                "Privacy & Security, or keep the brain outside " + ", ".join(f"~/{n}" for n in PROTECTED))
+    return ""
+
+
 def state(root, did):
     """What stands now: {brain, did, set, plist, minutes, runs, stale, cron}; `cron` is the line that does the same.
 
@@ -98,6 +133,8 @@ def state(root, did):
         runs, wrong = " ".join(["brain", *program[2:]]), stale(program)
     return {"brain": root, "did": did, "set": minutes is not None, "plist": path if minutes is not None else None,
             "minutes": minutes, "runs": runs, "stale": wrong,
+            "blocked": blocked(root) if minutes is not None and did == "looked" else "",
+            "protected": protected(root) if on_mac() else "",
             "cron": cron(root, minutes or MINUTES)}
 
 
@@ -152,6 +189,11 @@ def render(found, args):
     if found["stale"]:
         return (f"schedule: set, but {found['stale']}. `brain schedule --set` sets it again from this engine\n"
                 f"  {found['plist']}")
+    if found["blocked"]:
+        return f"schedule: set, and it runs nothing: {found['blocked']}\n  {found['plist']}"
+    warn = (f"\n  this brain is in ~/{found['protected']}, which macOS keeps from background jobs: until "
+            f"{sys.executable} has Full Disk Access (System Settings > Privacy & Security), every run is refused"
+            if found["protected"] and found["did"] != "looked" else "")
     return (f"schedule: {found['did'] if found['did'] != 'looked' else 'set'}. Every {found['minutes']} minutes this machine "
             f"runs `{found['runs']}`\n  {found['plist']}\n  the day's first run shows what waits; a later one shows a "
-            "reminder that has come due since\n  asleep or off, it runs on waking: a reminder can be shown late")
+            "reminder that has come due since\n  asleep or off, it runs on waking: a reminder can be shown late" + warn)

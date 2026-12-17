@@ -21,6 +21,13 @@ episode is a hypothesis from `/explore`; say so when citing it. Anything known b
 labelled outside knowledge or left out. If nothing covers the question, say so
 in one sentence and stop.
 
+## Reads
+
+- the rows `brain recall` gives: summaries first, then only the pages that bear on the question, their `read first` lines before the rest
+- a page one link further where a page read points there; `hippocampus/index.md` when the ranking misses
+- **Not** `senses/`: an answer comes from pages, and an input not yet encoded is something to `/ingest`
+- **Not** `dormant/`, until nothing else answers (step 7)
+
 ## Workflow
 
 1. **Recall:** `brain recall "<the question>" --also "<wording>" --also
@@ -34,7 +41,13 @@ in one sentence and stop.
    together before count more), and shows for each how it was reached, its
    summary, its confidence and its flags. A row flagged `named` is the page
    the question names (`what is X?`, and a page called X): it is listed
-   first whatever its score, and read first. It cuts weak rows, and prints one
+   first whatever its score, and read first. A row flagged `replaced` is a
+   page a newer one supersedes: answer from the newer page (`replaced by`,
+   just above it), and give the old one only as what it took the place
+   of. A question that names a time ("last week", "in March") leans toward
+   the episodes and decisions that came in then, flagged `dated`, and
+   recall says the window it read; one that asks only what came in then
+   lists them. It cuts weak rows, and prints one
    line and no rows when the best page holds too little of the question;
    `--all` lists everything. Under "held ideas" it lists ideas named by a
    source that have no page yet: answer from that line when it is enough,
@@ -50,7 +63,9 @@ in one sentence and stop.
    not reach; stop when new pages stop adding anything.
 3. **Answer in plain prose** with `[[page]]` citations inline, in the mode
    asked for (below). State each cited concept's confidence as `brain recall`
-   gives it (`low`, `medium`, `high`, with its source count). A row flagged
+   gives it (`low`, `medium`, `high`, with its source count), and its
+   `## Where it stops` when that bears on the question: an answer that drops
+   the limits its sources stated claims more than they did. A row flagged
    `contradicted` names the pages that say the opposite (`the opposite is
    said by:`), whether or not they are among the rows: read them, and give
    both positions with their sources, saying that sleep has not weighed
@@ -58,7 +73,11 @@ in one sentence and stop.
    answer (more than a paragraph, or one that gives numbers or quotes a
    page) is checked before it is given: pass it to `brain ground -` on
    stdin, and for each line it lists cite the page, label the sentence
-   outside knowledge, or take it out.
+   outside knowledge, or take it out. When the owner asks to check an
+   answer, hand it word for word to the `answer-checker` agent, which reads
+   it against the pages it cites in a context of its own; for each claim it
+   returns, cite the page that says it, give the page's own words, label it
+   outside knowledge, or take it out, and show the owner what changed.
 4. **Log the recall,** always, even for an empty answer:
    `brain log recall "<the question as asked>" --pages <page> <page>` (pages
    that contributed, not every page opened; none: leave `--pages` out). It
@@ -83,6 +102,8 @@ in one sentence and stop.
 | connect A and B | Show the path through pages, not just the endpoints. |
 | argue against X | Everything that opposes X. If nothing does, say so; never manufacture an objection. |
 | how my view on X changed | Was (claim, episode, date) / Now (claim, episode, date) / what moved it / how firm. A fixed error is not a change of mind. Recency is not correctness. |
+| how do I X | `brain howto "<X>"` first: the owner's procedures for it. Give the steps in order and the pitfalls, each citing the episode its words are from, and its `Where it stops`. "No procedure here": say so, then answer from `brain recall` as for any question, labelling it as gathered from pages, not a way the owner has written down. Log the recall with the procedure and the episodes used. |
+| what did I believe about X on <date> | `brain recall "<X>" --as-of <date>`: the pages as the brain's last commit on or before that day held them (the result names the commit). Answer from those rows, say which commit, and set beside it what the pages say now. |
 | what does X rest on | Every episode behind it, dates, `unverified` or `disputed` tags, whether self-reported. |
 | timeline of X | Episodes in date order and how the claims moved. |
 | what did I learn in <period> | `brain since <YYYY-MM or date>`: pages made and changed, questions asked. |
@@ -104,7 +125,14 @@ Not covered: <what the brain does not answer>
 ## Calibration
 
 Reading three pages when fifteen are relevant is the common failure; reading
-everything is the opposite one. Never pad an empty answer. When `brain recall`
-puts the right page low or misses it, add the question and the page it should
-have found to the owner's question set (`brain eval --questions`); that is how
-retrieval gets tuned.
+everything is the opposite one. Never pad an empty answer.
+
+When the owner says an answer was wrong, or left out something a page holds,
+find the pages that do hold it, show them, and offer to keep the question:
+`brain log rate bad "<the question as asked>" --pages <page> ...` (wrong) or
+`brain log rate missing "<the question as asked>" --pages <page> ...` (left
+something out). On their yes it logs the rating and adds the question to
+their own question set, expecting those pages, so a later change that loses
+them again is caught. A question no page answers is a gap, not a rating:
+name it under `Not covered:`. When `brain recall` puts the right page low or
+misses it and the owner has not said so, offer the same.

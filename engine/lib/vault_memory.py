@@ -2,15 +2,16 @@
 
 Mixed into vaultlib.Vault; relies on its pages, edges, tuning, resolve() and kept().
 """
+import datetime
 import os
 import re
 from collections import Counter
 from itertools import chain
 
 from vault_events import as_written, is_rehearsal_pass, is_rehearsal_miss, rehearsal_grade
-from vault_model import (CLAIM_RESULTS, CLAIM_SECTIONS, CLAIM_TAGS, FADE_IGNORES_LINKS_FROM, LINK, OPS, OUTCOMES,
-                         PROBABILITY_TAGS, RELATIONS, REHEARSED_TYPES, SALIENT, STUB_TYPES, FENCE, as_list,
-                         parse_date, same_idea, tag_vocabulary, tokens)
+from vault_model import (CLAIM_RESULTS, CLAIM_SECTIONS, CLAIM_TAGS, FADE_IGNORES_LINKS_FROM, LIMITS, LINK, OPS,
+                         OUTCOMES, PROBABILITY_TAGS, RELATIONS, REHEARSED_TYPES, SALIENT, SECTION, STUB_TYPES, FENCE,
+                         as_list, parse_date, same_idea, tag_vocabulary, tokens)
 from vault_schema import claim_problems
 
 # What vaultlib hands on to the commands. The rest is for the parts, which import it from here.
@@ -19,6 +20,28 @@ __all__ = ["MemoryMixin", "inbox_notes"]
 # Query parameters that say how a reader arrived, not which page it is.
 TRACKING = re.compile(r"^(utm_\w+|fbclid|gclid|igshid|mc_[ce]id|ref|ref_src)$")
 WEB = re.compile(r"https?://", re.I)
+
+
+# A procedure's cited sections, and what cites: the words of a source in quotes, then the episode they are from.
+CITED_SECTIONS = ("Steps", "Pitfalls")
+ITEM = re.compile(r"^(?:\d+[.)]|[-*])\s+")
+QUOTED = re.compile(r'["\u201c][^"\u201d]+["\u201d]\s*\[\[([^\]|#]+)')
+MIN_SOURCES = 2  # a procedure, as a concept, is built from repeated evidence (CLAUDE.md > How memory forms)
+
+
+def cited_items(body):
+    """[(section, number, the item's text with its indented lines)] for each item under `## Steps` and `## Pitfalls`."""
+    out = []
+    cited = [(name.strip(), text) for name, text in SECTION.findall(FENCE.sub("", body)) if name.strip() in CITED_SECTIONS]
+    for name, text in cited:
+        items = []
+        for line in text.splitlines():
+            if ITEM.match(line):
+                items.append(line)
+            elif items and line[:1] in (" ", "\t") and line.strip():
+                items[-1] += "\n" + line
+        out += [(name, n, item) for n, item in enumerate(items, 1)]
+    return out
 
 
 # A fact that goes out of date: a count of things, or a word that means "at the moment".
@@ -58,6 +81,22 @@ class MemoryMixin:
     def log_problems(self):
         """Log lines whose operation is not in the vocabulary (CLAUDE.md > Log)."""
         return [as_written(e) for e in self.events if e.op not in OPS]
+
+    def failed_runs(self):
+        """[{run, verdict, judged}] for each run the critic last judged fail that no rollback has undone since.
+
+        A `critic` line names the run by its own log line (run_of) and ends in its verdict; a later
+        `critic` line on the same run replaces it, and a `rollback` line naming the run closes it. A
+        verdict is evidence from outside the run: it stays open until one of those is written.
+        """
+        last = {}
+        for e in self.events:
+            if e.op == "critic":
+                last[e.what] = (e.date, e.rest.partition("->")[2].strip())
+            elif e.op == "rollback":
+                last.pop(e.what, None)
+        return [{"run": run, "verdict": verdict, "judged": day} for run, (day, verdict) in last.items()
+                if verdict.startswith("fail")]
 
     def log_unresolved(self):
         """(line, names) for recall and rehearse lines naming a page that is neither here nor in dormant/.
@@ -194,9 +233,62 @@ class MemoryMixin:
                     continue
                 for sentence in SENTENCE.split(text):
                     bare = LINK.sub("", sentence)
+                    if bare.rstrip().endswith("?"):  # a question asks; it states nothing to go out of date
+                        continue
                     if PRESENT.search(bare) and (COUNT.search(bare) or NOW_WORD.search(bare)):
                         out.append((page, sentence.lstrip("-*+ ").strip()))
         return out
+
+    def procedure_sources(self, page):
+        """The episodes a procedure's steps and pitfalls quote, in the order it cites them, each once."""
+        out = []
+        for _, _, text in cited_items(page.body):
+            for found in (self.resolve(t) for t in QUOTED.findall(text)):
+                if found is not None and found.type == "episode" and found not in out:
+                    out.append(found)
+        return out
+
+    def procedure_problems(self):
+        """[(page, problem)] for each procedure that does not show where it came from. Report only.
+
+        Each step and pitfall ends with the words of a source and the episode they are from,
+        `"..." [[episode]]`, on its line or one indented under it: a step nobody can trace is the
+        model's, not the owner's. And a procedure rests, as a concept does, on two or more distinct
+        sources (source_of) among the episodes it cites, unless it or one of them is marked salient.
+        """
+        out = []
+        for page in self.of_type("procedure"):
+            items, cited = cited_items(page.body), set(self.procedure_sources(page))
+            for section, number, text in items:
+                episodes = [p for p in (self.resolve(t) for t in QUOTED.findall(text)) if p and p.type == "episode"]
+                if not episodes:
+                    what = "step" if section == "Steps" else "pitfall"
+                    out.append((page, f"{what} {number} quotes no episode (end it with \"...\" [[episode]])"))
+            sources = {self.source_of(p) for p in cited if not p.generated}
+            salient = max([page.salience] + [p.salience for p in cited]) >= SALIENT
+            if items and len(sources) < MIN_SOURCES and not salient:
+                out.append((page, f"rests on {len(sources)} source{'' if len(sources) == 1 else 's'}; a procedure needs "
+                                  f"{MIN_SOURCES}, or one marked salience {SALIENT} or more"))
+        return out
+
+    def unstated_limits(self):
+        """Established concepts whose `## Where it stops` is there and empty, by path.
+
+        Consolidation keeps the gist of what its sources say and drops where
+        they said it stops holding. The section is for that: the sources' own
+        hedges, conditions and exceptions. A page with no such heading is from
+        before the template had one and is not listed; one whose sources state
+        no limit says so in a line. An emerging concept rests on one episode
+        and is not listed yet. Report only.
+        """
+        out = []
+        for page in self.of_type("concept"):
+            if page.fields.get("status") != "established":
+                continue
+            m = LIMITS.search(FENCE.sub("", page.body))
+            if m and not m.group(1).strip():
+                out.append(page)
+        return sorted(out, key=lambda p: p.rel)
 
     def stubs(self):
         return [p for p in self.knowledge
@@ -360,6 +452,47 @@ class MemoryMixin:
                 due.append((p, review))
         return [p for p, _ in sorted(due, key=lambda t: (t[1], t[0].rel))]
 
+    def review_due(self):
+        """The weekly review, when it is due: {last, days, new}; None when it is not.
+
+        The review is /reflect save, and its log line is `write digest <period>`. It is due once review_days
+        have passed since the last one, or none was ever saved, and episodes or decisions came into the brain
+        after it: with nothing new there is nothing to review. `last` is that line's day (None when there is
+        none), `days` how long ago, `new` how many came in since.
+        """
+        last = max((e.day for e in self.events if e.op == "write" and e.day
+                    and e.what.strip("\"'").startswith("digest")), default=None)
+        if last and (self.today - last).days < self.tuning.review_days:
+            return None
+        new = [p for p in self.knowledge if p.type in ("episode", "decision") and p.came and (last is None or p.came > last)]
+        if not new:
+            return None
+        return {"last": last.isoformat() if last else None, "days": (self.today - last).days if last else None,
+                "new": len(new)}
+
+    def inbox_waited(self):
+        """[(note, days)] for each note in inbox/ that has waited more than inbox_wait_days since it landed.
+
+        A note's day is its file's date: a capture, the door and a hand-made file all set it. A note
+        that only just came is no news; one left for days is input the brain does not have.
+        """
+        out = []
+        for name in inbox_notes(self.root):
+            landed = datetime.date.fromtimestamp(os.path.getmtime(os.path.join(self.root, "inbox", name)))
+            days = (self.today - landed).days
+            if days > self.tuning.inbox_wait_days:
+                out.append((name, days))
+        return out
+
+    def thin_purpose(self):
+        """[(page, [what it serves])]: concepts a live goal or project depends on that are still `emerging`.
+
+        An emerging concept rests on one source (CLAUDE.md > How memory forms): a goal that stands on
+        one is standing on the least the brain holds, and a second source is what would firm it up.
+        """
+        return sorted(((p, names) for p, names in self.serving().items()
+                       if p.type == "concept" and p.fields.get("status") == "emerging"), key=lambda row: row[0].rel)
+
     def calibration(self):
         """How reviewed decisions turned out against what was expected: outcome -> count."""
         counts = dict.fromkeys(OUTCOMES, 0)
@@ -433,12 +566,14 @@ class MemoryMixin:
     def due_for_rehearsal(self):
         """Concepts and insights whose spaced-retrieval interval has passed.
 
-        Pages the owner's goals depend on come first, then the more salient
-        (salience_of: a page's own mark, or its episodes'), then those the owner
-        most often misses, then the most overdue.
+        Pages the owner's goals depend on come first, then the ones the owner keeps
+        missing (missed_often), then the more salient (salience_of: a page's own
+        mark, or its episodes'), then those the owner most often misses, then the
+        most overdue.
         """
         due = []
         purpose, ladder = self.purpose(), self.tuning.rehearsal_days
+        losing = {p for p, _, _ in self.missed_often()}
         for p in (p for p in self.pages if p.type in REHEARSED_TYPES):
             last = self.last_rehearsed(p)
             if not last:
@@ -447,8 +582,23 @@ class MemoryMixin:
             overdue = (self.today - last).days - interval
             if overdue >= 0:
                 due.append((p, overdue))
-        return [p for p, _ in sorted(due, key=lambda t: (t[0] not in purpose, -self.salience_of(t[0]),
-                                                         -self.miss_risk(t[0])[0], -t[1], t[0].rel))]
+        return [p for p, _ in sorted(due, key=lambda t: (t[0] not in purpose, t[0] not in losing,
+                                                         -self.salience_of(t[0]), -self.miss_risk(t[0])[0], -t[1],
+                                                         t[0].rel))]
+
+    def missed_often(self):
+        """[(page, misses, attempts)] for the concepts and insights the owner keeps missing, the most missed first.
+
+        A page counts once it has risk_min_attempts rehearsals and missed at least at_risk_share of them,
+        whether or not it is due now: the spacing still decides when it is asked, this says which to watch.
+        """
+        t, out = self.tuning, []
+        for p in (p for p in self.pages if p.type in REHEARSED_TYPES):
+            events = self.rehearsals.get(p, [])
+            misses = sum(not passed for _, passed in events)
+            if len(events) >= t.risk_min_attempts and misses >= t.at_risk_share * len(events):
+                out.append((p, misses, len(events)))
+        return sorted(out, key=lambda x: (-x[1] / x[2], -x[2], x[0].rel))
 
     def salience_of(self, page):
         """How much a page matters, 0 to 5: the mark it carries, or the highest behind it, up to 3.
@@ -509,16 +659,30 @@ class MemoryMixin:
         return days * (1 + self.tuning.salience_stretch * min(self.salience_of(page), SALIENT - 1))
 
     def dormant_candidates(self, days=None):
-        """Unlinked, unrecalled, untouched for `days` (the brain's dormant_days): what sleep would scale down.
+        """Untouched for `days` (the brain's dormant_days), and no page in use links them: what sleep would scale down.
 
         Episodes and decisions are records of what happened, so they never fade;
-        nor does anything a goal or a live project depends on. A link from an
-        episode does not count: every page sleep builds has one. Salience 1-3,
-        the page's or its episodes', stretches `days` (fade_days); a page that
-        carries 4 or more never fades.
+        nor does anything a goal or a live project depends on. A link keeps a
+        page only while the page it comes from is in use itself: recalled or
+        edited within `days`, one a goal or project depends on, or a decision
+        still waiting for its outcome (not `reviewed`). /sleep links
+        pages both ways, so with every link counting a page with any neighbour
+        never faded; this way a cluster nobody uses fades together, and one page
+        in use keeps the pages it points to. A link from an episode does not
+        count: every page sleep builds has one. Salience 1-3, the page's or its
+        episodes', stretches `days` (fade_days); a page that carries 4 or more
+        never fades.
         """
-        linked = {b for a, b in self.knowledge_edges() if a.type not in FADE_IGNORES_LINKS_FROM}
+        days = self.tuning.dormant_days if days is None else days
         purpose = self.purpose()
+
+        def in_use(page):
+            last = self.last_touched(page)
+            if page in purpose or (page.type == "decision" and page.fields.get("status") != "reviewed"):
+                return True
+            return bool(last and (self.today - last).days <= days)
+
+        linked = {b for a, b in self.knowledge_edges() if a.type not in FADE_IGNORES_LINKS_FROM and in_use(a)}
         out = []
         for p in self.knowledge:
             last = self.last_touched(p)

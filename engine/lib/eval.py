@@ -3,9 +3,9 @@
 Usage:
     brain eval [--root DIR] [--questions FILE] [--answers FILE] [--k N] [--json]
                [--save-baseline] [--baseline FILE] [--draft N] [--set NAME=VALUE ...] [--no-also]
-               [--not-below FILE]
+               [--not-below FILE] [--ablate]
     brain eval --from-log [--root DIR] [--k N] [--save-baseline] [--baseline FILE]
-               [--set NAME=VALUE ...] [--json]
+               [--set NAME=VALUE ...] [--ablate] [--json]
 
 Runs on the fixture brain in engine/eval/fixture/ with engine/eval/questions.json
 unless --root and --questions point elsewhere (an owner can keep a question
@@ -65,7 +65,10 @@ it says it is not covered and cites nothing.
 engine/eval/baseline.json (or --baseline FILE, which the text report also
 compares against), with a hash of the brain's pages: numbers from a changed
 brain are not comparable, and the report says when the hash differs. The
-tests fail when `recall` falls below the saved one on any set. Reads only, apart from that.
+tests fail when `recall` falls below the saved one on any set. Reads only, apart from that
+and one note to itself: a run on a brain's own questions (not the fixture, no
+--set, --ablate or --no-also) leaves in that brain's .cache/eval-last.json the
+numbers that fell below its baseline, if any, which `brain tend --check` reports.
 
 --set NAME=VALUE runs the set with one threshold at another value (repeat it
 for more): how a value is measured before the brain keeps it. Nothing is
@@ -84,6 +87,17 @@ gate (engine/githooks/pre-commit) runs a brain's own question set so, with the
 engine as last committed and then as it is being committed, on the same
 pages: an engine change that answers the brain's own questions worse stops
 the commit.
+
+--ablate runs the questions once more for each part of recall, with that part
+switched off and everything else as it stands (with any --set laid under it),
+and says what each part earns: `helps` when switching it off lowers a number and
+raises none, `hurts` when it only raises one, `mixed`, `no difference`, or `off
+already` when the brain holds it off. The numbers are each set's recall hit@1,
+hit@k and mrr, and how many uncovered questions recall says nothing to. A part
+is switched off through its thresholds (ABLATED), and `other wordings` by asking
+as --no-also does. Nothing is written. What a part earns on the engine's fixture
+is not what it earns on the owner's pages: run it with --questions or --from-log
+on their own brain before taking a part out.
 
 --from-log takes the questions from the brain's own log, in place of a
 question set: every recall line that is not a rehearsal is a question, and
@@ -116,8 +130,9 @@ import os
 import re
 
 from commands import brain_root
+from files import write_whole
 from refusal import Refused
-from vaultlib import (LINK, Vault, as_written, is_rehearsal_pass, parse_date, plain, setting, shown,
+from vaultlib import (EVAL_LAST, LINK, Vault, as_written, is_rehearsal_pass, parse_date, plain, setting, shown,
                       tokens, tuning_of)
 
 EVAL = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "eval")
@@ -133,7 +148,28 @@ SHOWN = 10              # questions listed of each kind in the text of --from-lo
 STANDARD = "standard"   # the set of a question that names none
 BURIED_BELOW = 3        # a first expected page under this rank is buried
 PARAPHRASE = "paraphrase"
-DRAFT_TYPES = ("concept", "insight", "entity", "episode")  # the order pages are drafted in
+DRAFT_TYPES = ("concept", "insight", "procedure", "entity", "episode")  # the order pages are drafted in
+# The parts of recall --ablate switches off, one at a time: (name, the thresholds that switch it off). A switch
+# leaves the part out and nothing else: the plain value of a link, a lift of 0, a boost of 1, a field weight of 0.
+# Body words are no part: search is made of them. The question's other wordings are a part with no threshold
+# (WORDINGS); the page a question names has no switch, and is not tried.
+ABLATED = (
+    ("spread", {"spread_hops": 0}),
+    ("typed links", {name: 1.0 for name in ("relation_supports", "relation_extends", "relation_part_of",
+                                            "relation_applies", "relation_contradicts")}),
+    ("co-recall without a link", {"unlinked_association": 0.0}),
+    ("rehearsal lift", {"strength_lift": 0.0}),
+    ("use lift", {"use_lift": 0.0}),
+    ("project boost", {"project_boost": 1.0, "project_seed": 0.0}),
+    ("cut and abstain", {"recall_floor": 0.0, "min_coverage": 0.0}),
+    ("dates in the question", {"time_seed": 0.0, "time_boost": 0.0}),
+    ("title words", {"weight_title": 0.0}),
+    ("alias words", {"weight_aliases": 0.0}),
+    ("answers words", {"weight_answers": 0.0}),
+    ("summary words", {"weight_summary": 0.0}),
+)
+WORDINGS = "other wordings"
+SILENT = "said nothing to uncovered"  # the abstention number: uncovered questions recall lists no page for
 NOT_COVERED = re.compile(r"not covered|no page|nothing (?:in|here|on|about)|does(?:n't| not) (?:answer|cover)"
                          r"|no (?:pages?|notes?|episodes?) (?:here )?(?:on|about|cover)", re.I)
 
@@ -352,6 +388,8 @@ def arguments(ap):
                     help="ask each question in its first wording only, leaving out the `also` it carries")
     ap.add_argument("--not-below", metavar="FILE",
                     help="a result saved with --json: exit 1 when a number of any set falls below it")
+    ap.add_argument("--ablate", action="store_true",
+                    help="each part of recall switched off in turn: what it earns on these questions")
 
 
 # What --not-below holds a run to, for search and for recall in every set.
@@ -429,6 +467,9 @@ def tried(args):
     if trial and args.save_baseline:
         raise Refused("brain eval: --set tries a value, and a baseline holds the numbers of the brain's own "
                       "thresholds; leave one of the two out")
+    if args.ablate and (args.save_baseline or args.draft is not None):
+        raise Refused("brain eval --ablate: it measures parts switched off, and writes nothing; it takes no "
+                      "--save-baseline or --draft")
     if not args.reworded and args.save_baseline:
         raise Refused("brain eval: a baseline holds the numbers of the questions as they are asked, their other "
                       "wordings included; leave --no-also or --save-baseline out")
@@ -446,7 +487,7 @@ def run(root, args):
         spec = load(args.questions) if os.path.exists(args.questions) or not args.draft else {"questions": []}
     fixture = os.path.realpath(brain) == os.path.realpath(FIXTURE)
     # The engine never writes into its own folder, and a value being tried leaves nothing behind.
-    with cache_off() if fixture or trial else contextlib.nullcontext():
+    with cache_off() if fixture or trial or args.ablate else contextlib.nullcontext():
         vault = Vault(brain, today=parse_date(spec.get("today", "")) or None, tuning=trial)
         if args.draft is not None:
             return {"questions": draft(vault, spec["questions"], args.draft)}
@@ -460,6 +501,8 @@ def run(root, args):
                   "problems": problems}
         if args.answers:
             result["answers"] = answers(vault, asked, load(args.answers))
+        if args.ablate:
+            result["ablation"] = ablation(brain, vault, asked, args, trial, result["retrieval"])
     if was is not None:
         result["fell"] = fallen(was, result["retrieval"])
     where = baseline_of(args, brain if args.from_log else None)
@@ -470,6 +513,8 @@ def run(root, args):
     if trial:
         own = tuning_of(brain)
         result["set"] = {name: {"value": plain(value), "was": own.standing(name)} for name, value in trial.items()}
+    if not (fixture or trial or args.ablate or not args.reworded):
+        remember(brain, args, result["retrieval"], where, vault.today)
     if args.save_baseline:
         r = result["retrieval"]
         os.makedirs(os.path.dirname(where), exist_ok=True)
@@ -479,6 +524,98 @@ def run(root, args):
                       fh, indent=2)
             fh.write("\n")
     return result
+
+
+def remember(brain, args, r, where, today):
+    """Leave this run's standing against its baseline in the brain's .cache, for the digest (EVAL_LAST).
+
+    `fell` is every number below the baseline (fallen()); a run that saves the baseline falls below
+    nothing. `changed`: the pages differ from the ones the baseline was measured on, so a fall may be
+    theirs and not the engine's. A run with no baseline to stand against, or one taken at another k,
+    says nothing, and the note of the last run that did stays.
+    """
+    base = {"k": r["k"], "brain": r["brain"], "sets": r["sets"]} if args.save_baseline else None
+    if base is None:
+        try:
+            base = load(where)
+        except (OSError, ValueError):
+            return
+        if not isinstance(base, dict) or base.get("k") != r["k"] or not isinstance(base.get("sets"), dict):
+            return
+    note = {"date": today.isoformat(), "questions": "the log" if args.from_log else os.path.relpath(args.questions, brain),
+            "baseline": os.path.relpath(where, brain), "changed": base.get("brain") != r["brain"],
+            "fell": fallen(base, r)}
+    path = os.path.join(brain, EVAL_LAST)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    write_whole(path, json.dumps(note, indent=2) + "\n")
+
+
+def ablated_numbers(r):
+    """{(set, number): value} of one retrieval: each set's recall hit@1, hit@k and mrr, and SILENT."""
+    out = {(name, number): modes["recall"][number] for name, modes in r["sets"].items() for number in NUMBERS}
+    if r["uncovered"]:
+        out[("uncovered", SILENT)] = sum(1 for u in r["uncovered"] if not u["recall_results"])
+    return out
+
+
+def verdict(changes):
+    """What a part earns from what moved when it was switched off: lower numbers mean it helped."""
+    fell = any(c["now"] < c["was"] for c in changes)
+    rose = any(c["now"] > c["was"] for c in changes)
+    return "mixed" if fell and rose else "helps" if fell else "hurts" if rose else "no difference"
+
+
+def ablation(brain, vault, asked, args, trial, whole):
+    """[{part, off, verdict, changes}] for each part of recall, switched off on its own against `whole`.
+
+    `off` is the thresholds that switch it off ({} for WORDINGS). A part the brain holds off already is not run.
+    """
+    was = ablated_numbers(whole)
+    parts = []
+    for name, off in ABLATED + ((WORDINGS, {}),):
+        if name == WORDINGS:
+            held_off = not args.reworded or not whole["reworded"]
+        else:
+            held_off = all(getattr(vault.tuning, threshold) == value for threshold, value in off.items())
+        part = {"part": name, "off": {threshold: plain(value) for threshold, value in off.items()}}
+        if held_off:
+            parts.append(dict(part, verdict="off already", changes=[]))
+            continue
+        tried_vault = Vault(brain, today=vault.today, tuning=dict(trial, **off))
+        now = ablated_numbers(retrieval(tried_vault, asked, args.k, args.reworded and name != WORDINGS))
+        changes = [{"set": key[0], "number": key[1], "was": value, "now": now[key]}
+                   for key, value in sorted(was.items()) if key in now and abs(now[key] - value) > 1e-9]
+        parts.append(dict(part, verdict=verdict(changes), changes=changes))
+    return parts
+
+
+ABLATE_SHOWN = 4  # numbers listed on a part's line; --json has them all
+
+
+def ablation_said(result):
+    """With --ablate: one line a part, what it earns first, then the numbers that moved when it was off."""
+    if "ablation" not in result:
+        return []
+
+    def switch(part):
+        if not part["off"]:
+            return "asked in the first wording only"
+        values = sorted({shown(v) for v in part["off"].values()})
+        names = sorted(part["off"])
+        if len(names) > 2 and len(values) == 1:  # one value for a family of thresholds
+            prefix = os.path.commonprefix(names)
+            return f"{prefix}* = {values[0]}"
+        return ", ".join(f"{n} = {shown(v)}" for n, v in sorted(part["off"].items()))
+
+    def moved(changes):
+        said = [f"{c['set']} {c['number']} {shown(c['was'])} -> {shown(c['now'])}" for c in changes[:ABLATE_SHOWN]]
+        more = len(changes) - ABLATE_SHOWN
+        return ": " + ", ".join(said) + (f", and {more} more" if more > 0 else "") if changes else ""
+
+    r = result["retrieval"]
+    out = [f"ablation: each part of recall switched off in turn, top {r['k']}; nothing was written"]
+    out += [f"  {p['verdict']:<14} {p['part']} ({switch(p)}){moved(p['changes'])}" for p in result["ablation"]]
+    return out
 
 
 def score_lines(k, sets, was_sets, indent):
@@ -660,7 +797,7 @@ def render(result, args):
         out = [line for said in SAID for line in said(result, base)]
         if args.save_baseline:
             out.append(f"baseline saved to {baseline_of(args)}")
-    return "\n".join(out + fell_said(result))
+    return "\n".join(out + ablation_said(result) + fell_said(result))
 
 
 def exit_code(result):

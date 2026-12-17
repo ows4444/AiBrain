@@ -32,8 +32,3 @@ The brain does nothing about it but list it (`brain handover`); the
 program's report comes back as a note, and its episode closes it.
 
 ## Open
-
-- keep the index listing current when every day 07:00 do `index` until `check`
-- record this week's metrics when every monday 08:00 do `snapshot`
-- read .cache/prompt-recall.log and decide whether prompt recall stays when 2026-10-21
-- tell the owner their name when 2026-10-11 23:56 (done 2026-10-11: told in the session at 23:56, the owner said done)

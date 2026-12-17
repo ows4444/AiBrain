@@ -21,7 +21,6 @@ title. A file in senses/ is never overwritten: a second fetch gets -2.
 Standard library only; the extraction is cruder than a browser's reader view,
 so `url:` stays on the file for fetching the original again.
 """
-import datetime
 import os
 import re
 import urllib.error
@@ -31,6 +30,7 @@ from html.parser import HTMLParser
 
 from names import free_name, quoted_line, slug
 from refusal import Refused
+from vault_model import clock_day
 
 MAX_BYTES = 5_000_000
 TIMEOUT = 20
@@ -304,7 +304,7 @@ def run(root, args):
     if len(re.sub(r"\s+", " ", page["text"])) < MIN_TEXT:
         raise Refused(f"brain fetch: {args.url} gave {words} words of text: a fragment, a paywall, or a page built by "
                       "JavaScript. Nothing saved; report it, do not encode it.")
-    today = datetime.date.today().isoformat()
+    today = clock_day().isoformat()
     name = (slug(args.name or page["title"], SLUG_CHARS) or slug(urllib.parse.urlsplit(args.url).path, SLUG_CHARS)
             or "page")
     rel = os.path.join("senses", free_name(os.path.join(root, "senses"), f"{today}-{name}.md"))

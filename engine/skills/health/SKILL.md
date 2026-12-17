@@ -16,6 +16,13 @@ A single reading says little; direction over months is the information.
 Numbers come from the scripts, never from counting by hand. Page count and
 word count are never health signals; both rise whether things improve or not.
 
+## Reads
+
+- `brain introspect` and its views, `brain graph`, `brain test`, `brain check`, `brain eval`, and the setup's own commands
+- a page only to name a hub or a cluster, or to draft a question for it
+- **Not** pages to count or judge by hand: every number comes from an instrument
+- **Not** `senses/`
+
 ## Workflow
 
 1. `brain introspect --json`. To look at the graph, `brain graph --format html` writes one page to
@@ -41,18 +48,23 @@ word count are never health signals; both rise whether things improve or not.
    `engine/bin/brain`; the folders in CLAUDE.md > Anatomy exist; `OWNER.md`
    is filled in and has at least one goal under `## Goals`;
    `git status`; `git config core.hooksPath` is `engine/githooks` (the
-   pre-commit gate; offer to set it if not). Three that are the owner's to
-   set up, named here since no other skill does: `brain schedule` (whether
-   this machine runs `brain work --notify` every few minutes; offer `--set`),
-   `brain errors` (what the hooks swallowed or refused; name any line the
-   owner did not cause) and `brain door` (a synced folder that brings notes
-   in from the phone; offer it to someone who takes notes away from the desk).
+   pre-commit gate; offer to set it if not). `brain errors` (what the hooks
+   swallowed or refused; name any line the owner did not cause). What the
+   owner sets (sessions kept, upkeep and its schedule, the door, keep-out
+   words) is `brain setup`'s to show and `/setup`'s to ask: name a line of it
+   that looks wrong, and offer `/setup`.
    **Own question set** (when asked, or once the brain holds about 50
    pages): `brain eval --root . --questions motor/eval-questions.json
    --draft 10` prints ten pages no question expects yet, each with its
-   summary and the words to avoid. Read each page and write one question it
-   answers without those words; add two or three questions no page covers
-   (`"covered": false`). Show the owner the questions; on their yes, write
+   summary and the words to avoid. Hand that JSON, with the Goals lines of
+   `OWNER.md`, to the `questioner` agent: it writes each question and two
+   other wordings from the summary alone, never seeing a page, which is what
+   makes the test fair. Run `brain eval` on what it returns; a question it
+   lists as using its page's words goes back to the agent or is dropped.
+   Never edit one of its questions yourself: you have read the pages. Add
+   two or three questions no page covers (`"covered": false`), from what was
+   asked and not answered (`brain introspect --gaps`). Show the owner every
+   question; on their yes, write
    them into `motor/eval-questions.json` and run the same command without
    `--draft`, then with `--save-baseline`. Its baseline stays beside it, and
    it is the set to rerun before and after a threshold changes.

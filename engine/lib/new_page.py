@@ -16,13 +16,12 @@ So no frontmatter is typed by hand: the writer fills the sections with Edit.
 A page that already exists is never overwritten. Prints the path; exit 1 with
 the reason when the result would break the page contracts.
 """
-import datetime
 import os
 import re
 
 from names import quoted, slug
 from refusal import Refused
-from vaultlib import TYPE_FOLDERS, parse_frontmatter, schema_problems, tag_vocabulary
+from vaultlib import TYPE_FOLDERS, clock_day, parse_frontmatter, schema_problems, tag_vocabulary
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates")
 SLUG_CHARS = 70  # of the title, in the page's file name
@@ -69,7 +68,7 @@ def run(root, args):
     name = slug(args.name or title, SLUG_CHARS)
     if not name:
         raise Refused("brain new: the title gives no file name; give --name")
-    today = datetime.date.today().isoformat()
+    today = clock_day().isoformat()
     values.update(title=title, created=today, updated=today, **({"kind": args.kind} if args.kind else {}))
     with open(os.path.join(TEMPLATES, f"{args.type}.md"), encoding="utf-8") as fh:
         template = fh.read()

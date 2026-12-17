@@ -23,7 +23,6 @@ input stays, so the brain knows it once held it and that it was removed on
 purpose. Git history still holds the file until the owner removes it there.
 """
 import contextlib
-import datetime
 import os
 
 import fingerprint
@@ -32,7 +31,7 @@ from files import write_whole
 from index import AS_IT_IS, INDEX, NoMarkers, rebuild
 from names import unquoted
 from refusal import Refused
-from vaultlib import LINK, SALIENT, Vault, as_list, parse_frontmatter
+from vaultlib import LINK, SALIENT, Vault, as_list, clock, parse_frontmatter
 
 JUDGED = ("concept", "entity", "insight")
 
@@ -160,7 +159,7 @@ def run(root, args):
     if found is None:
         raise Refused(f"forget: {args.source} is neither a file in senses/ nor an episode")
     if args.yes:
-        found["removed"] = apply(vault, found, datetime.datetime.now())
+        found["removed"] = apply(vault, found, clock())
     return found
 
 

@@ -41,9 +41,9 @@ INDEX = system_path("index")
 TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "brain", INDEX)
 START = "<!-- brain index: the listing below is written by `brain index`; do not edit it by hand -->"
 END = "<!-- brain index: end of the listing -->"
-HEADINGS = {"concept": "Concepts", "entity": "Entities", "insight": "Insights", "decision": "Decisions",
-            "episode": "Episodes"}
-OTHER = "Other pages (not one of the five types: see `brain check`)"
+HEADINGS = {"concept": "Concepts", "entity": "Entities", "insight": "Insights", "procedure": "Procedures",
+            "decision": "Decisions", "episode": "Episodes"}
+OTHER = "Other pages (not one of the memory page types: see `brain check`)"
 EMPTY = "_Nothing yet._"
 SHOWN = 8  # names printed of what was added or removed
 AS_IT_IS = "surrogateescape"  # how the index is read and written: a byte that is no UTF-8 comes back as it was

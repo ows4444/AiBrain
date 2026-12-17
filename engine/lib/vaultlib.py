@@ -8,7 +8,8 @@ so every script reports the same numbers. The parts live in their own modules:
     vault_tuning     the thresholds, and a brain's own values for them (hippocampus/tuning.md)
     vault_policy     the actions, and which a brain allows with nobody there (hippocampus/policy.md)
     vault_intentions the lines of hippocampus/intentions.md: what each reminder says, and when it comes round
-    vault_schema     what breaks the page contract in one page's text, the three system pages above included
+    vault_keep_out   the words the owner keeps out of every page (hippocampus/keep-out.md), and where one is found
+    vault_schema     what breaks the page contract in one page's text, the four system pages above included
     vault_events     the log, parsed once into typed events
     vault_graph      links, orphans, components, hubs, bridges, clusters, near-duplicates, the health verdicts
     vault_memory     recall strength, the sleep queue, evidence, confidence, decay, calibration
@@ -26,13 +27,13 @@ Two things start before any brain is read and take `find_brain` from vault_model
 (commands) and the MCP server. And `brain cache` is the command over vault_cache itself.
 """
 import copy
-import datetime
 import os
 
 import vault_affect
 import vault_events
 import vault_graph
 import vault_intentions
+import vault_keep_out
 import vault_memory
 import vault_model
 import vault_people
@@ -46,6 +47,7 @@ from vault_affect import *  # noqa: F403
 from vault_events import *  # noqa: F403
 from vault_graph import *  # noqa: F403
 from vault_intentions import *  # noqa: F403
+from vault_keep_out import *  # noqa: F403
 from vault_memory import *  # noqa: F403
 from vault_model import *  # noqa: F403
 from vault_people import *  # noqa: F403
@@ -60,7 +62,7 @@ from vault_affect import AffectMixin
 from vault_events import MISSED, moment, read_events
 from vault_graph import GraphMixin
 from vault_memory import MemoryMixin
-from vault_model import DORMANT_DIR, MEMORY_DIRS, PROJECTS_DIR, Page, owner_goals, tag_vocabulary
+from vault_model import DORMANT_DIR, MEMORY_DIRS, PROJECTS_DIR, Page, clock, owner_goals, tag_vocabulary
 from vault_people import PeopleMixin
 from vault_purpose import PurposeMixin
 from vault_reminders import RemindersMixin
@@ -69,7 +71,7 @@ from vault_schema import schema_problems
 from vault_tuning import tuning_of
 
 # The parts a command reaches through here, in the order the list above describes them. No name is offered by two.
-PARTS = (vault_model, vault_tuning, vault_policy, vault_intentions, vault_schema, vault_events, vault_graph,
+PARTS = (vault_model, vault_tuning, vault_policy, vault_intentions, vault_keep_out, vault_schema, vault_events, vault_graph,
          vault_memory, vault_purpose, vault_reminders, vault_retrieval, vault_affect, vault_people)
 __all__ = [name for part in PARTS for name in part.__all__] + ["Vault"]
 
@@ -85,7 +87,7 @@ class Vault(GraphMixin, MemoryMixin, PurposeMixin, RemindersMixin, RetrievalMixi
         # What is worked out once and kept (kept): `_shared` is every copy's too, `_learned` is what the log
         # taught this one, which a copy made by as_of does not inherit.
         self._shared, self._learned = {}, {}
-        self.now = now or (moment(today) if today else datetime.datetime.now())
+        self.now = now or (moment(today) if today else clock())
         self.today = today or self.now.date()
         self.tuning = tuning_of(self.root, tuning)
         self.pages = list(self._load())

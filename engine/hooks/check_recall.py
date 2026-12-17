@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop: a turn that recalled from the brain must leave a recall line in the log.
+"""Stop: a turn that recalled from the brain must leave a recall line in the log, and cite what it answered from.
 
 Recall lines are what strengthen pages and schedule rehearsal. If the model
 forgets one, a useful page looks unused and is eventually proposed for
@@ -35,19 +35,26 @@ today's line with exactly that text. A command that only reads the log, or
 `brain log --dry-run`, proves nothing. Fails open on any error, and never
 fires twice in a row.
 
+The answer must also name its pages (CLAUDE.md > Rules: answers come from pages, cited inline). When the
+turn read pages and wrote no file, and the text it ends with names none of them (no [[link]], no title,
+no file name, no path) and does not say the question is not covered, Claude is asked once to cite or say
+so. The pages are the ones the turn opened and the ones its recall, search or answering agent listed;
+an answer is judged only when the turn read a page it can name and ended in words. A turn that wrote a
+file made something else (a draft, a page), which `brain ground` and the page checks judge. A turn owing
+both is asked for both in one message.
+
 A rehearsal is two turns: one puts the questions, the next grades what the
 owner answered. Its lines are its grades, so the turn that starts one owes
 none: it read the pages to ask, and the owner has recalled nothing yet. Its
 limit: the turn that grades is asked for its line only when it reads the
 pages again, and a rehearsal whose answers came with the command is not asked.
 """
-import datetime
 import json
 import os
 import re
 import sys
 
-from shared import ROOT, is_brain, note, transcript_tail  # the brain may be above the folder the session started in
+from shared import FRONTMATTER, ROOT, clock_day, is_brain, note, transcript_tail  # the brain may be above the folder the session started in
 
 # Skills that read pages to produce something; matched with or without the plugin prefix (aibrain:ask).
 RECALL_SKILLS = {"ask", "brief", "feel", "rehearse", "explore", "decide", "review-decision", "write", "focus"}
@@ -88,6 +95,19 @@ ASKED = ("This turn recalled from the brain (a skill that reads pages, a page re
          "`brain log recall \"<the question as asked>\" --pages <page> ...` (CLAUDE.md > Log), naming the pages "
          "that contributed, then finish. If nothing was answered from them (a test of the engine, a look before a "
          "change), say so in one line and stop: this is asked once.")
+# A page as recall, search or an agent names it in what it returns, or as a path a page was read at.
+PAGE_PATH = re.compile(r"(?:cortex|dormant)/[^\s\"'`()\[\]<>]+?\.md")
+LINKED = re.compile(r"\[\[[^\]\n]+\]\]")
+TITLE = re.compile(r"^title:\s*[\"']?(.*?)[\"']?\s*$", re.M)
+# An answer that says the pages do not cover the question. The library's copy is eval.NOT_COVERED, which
+# scores answers the same way; a wall never imports the library, and tests/test_walls.py holds the two equal.
+NOT_COVERED = re.compile(r"not covered|no page|nothing (?:in|here|on|about)|does(?:n't| not) (?:answer|cover)"
+                         r"|no (?:pages?|notes?|episodes?) (?:here )?(?:on|about|cover)", re.I)
+UNCITED = ("This turn answered from the brain's pages ({pages}) and the answer names none of them, nor says the "
+           "pages do not cover the question. Answers come from pages, cited inline (CLAUDE.md > Rules): name the "
+           "pages the answer rests on, as [[page]], or say plainly that they do not cover it, then finish. If "
+           "nothing was answered from them, say so in one line and stop: this is asked once.")
+SHOWN_PAGES = 5  # pages named in the message
 
 
 def blocks(entry):
@@ -127,7 +147,7 @@ def in_log_today(text):
     """True when the log holds today's line `DATE <text>`: the line a shell command built, not any line."""
     try:
         with open(os.path.join(ROOT, LOG), encoding="utf-8", errors="replace") as fh:
-            today = re.compile(rf"{datetime.date.today().isoformat()} (?:\d{{2}}:\d{{2}} )?{re.escape(text.strip())}")
+            today = re.compile(rf"{clock_day().isoformat()} (?:\d{{2}}:\d{{2}} )?{re.escape(text.strip())}")
             return any(today.fullmatch(line.strip()) for line in fh)
     except OSError:
         return False
@@ -173,6 +193,79 @@ def handed_over(entries):
     """The calls, anywhere in what was read of the transcript, that handed a question to such an agent, by id."""
     return {b.get("id") for entry in entries for b in blocks(entry)
             if b.get("type") == "tool_use" and hands_over(b.get("name"), b.get("input") or {})}
+
+
+def said_of(block):
+    """The text of a tool result, whether it came as one string or as text parts."""
+    content = block.get("content")
+    if isinstance(content, list):
+        return "\n".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
+    return str(content or "")
+
+
+def pages_read(entries):
+    """{page path from the brain's root} the turn opened, or that a recall, search or answering agent listed."""
+    pages, listing = set(), set()
+    for entry in entries:
+        for b in blocks(entry):
+            if b.get("type") == "tool_use":
+                name, args = b.get("name"), b.get("input") or {}
+                path = str(args.get("file_path") or "").replace(os.sep, "/")
+                if name == "Read" and MEMORY_READ.search(path):
+                    pages.update(PAGE_PATH.findall(path)[-1:])
+                elif reads_memory(name, args) or hands_over(name, args):
+                    listing.add(b.get("id"))
+            elif b.get("type") == "tool_result" and b.get("tool_use_id") in listing:
+                pages.update(PAGE_PATH.findall(said_of(b)))
+    return pages
+
+
+def answer_of(entries):
+    """The words the turn ends with: the assistant's text after its last tool call or result."""
+    out = []
+    for entry in entries:
+        for b in blocks(entry):
+            if b.get("type") in ("tool_use", "tool_result"):
+                out = []
+            elif b.get("type") == "text" and entry.get("type") == "assistant":
+                out.append(b.get("text", ""))
+    return "\n".join(out)
+
+
+def folded(text):
+    """Lower case, with hyphens and underscores read as spaces: `spacing-effect` and `Spacing effect` alike."""
+    return " ".join(re.sub(r"[-_]", " ", text.lower()).split())
+
+
+def names_of(rel):
+    """The ways an answer can name the page at `rel`: its file name and, when it can be read, its title."""
+    names = {folded(os.path.splitext(os.path.basename(rel))[0])}
+    try:
+        with open(os.path.join(ROOT, rel), encoding="utf-8", errors="replace") as fh:
+            head = FRONTMATTER.match(fh.read(8192))
+    except OSError:
+        head = None
+    title = TITLE.search(head.group(1)) if head else None
+    if title and title.group(1).strip():
+        names.add(folded(title.group(1)))
+    return {name for name in names if name}
+
+
+def uncited(entries):
+    """The pages the turn answered from, when its answer names none of them and does not say they do not cover it.
+
+    Empty, and so quiet, on any doubt: no page read that can be named, no answer in words, a file written.
+    """
+    if any(b.get("type") == "tool_use" and b.get("name") in WRITES for entry in entries for b in blocks(entry)):
+        return []
+    pages, answer = pages_read(entries), answer_of(entries)
+    if not pages or not answer.strip() or LINKED.search(answer) or NOT_COVERED.search(answer):
+        return []
+    text = folded(answer)
+    for rel in pages:
+        if folded(rel) in text or any(re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text) for name in names_of(rel)):
+            return []
+    return sorted(pages)
 
 
 def check(entries, handed=frozenset()):
@@ -237,13 +330,23 @@ def main():
         if data.get("stop_hook_active"):
             sys.exit(0)
         entries, cut = read_entries(data["transcript_path"])
-        recalled, logged = check(turn_of(entries, cut), handed_over(entries))
+        turn = turn_of(entries, cut)
+        recalled, logged = check(turn, handed_over(entries))
+        missing = uncited(turn) if recalled else []
     except Exception:  # noqa: BLE001  whatever broke, the turn is never stopped by the sensor's own bug
         note("check_recall", "error")
         sys.exit(0)
+    asked = []
     if recalled and not logged:
-        print(ASKED, file=sys.stderr)
+        asked.append(ASKED)
         note("check_recall", "recall", "recalled from the brain, no recall line in the log")
+    if missing:
+        shown = ", ".join(missing[:SHOWN_PAGES]) + (f" and {len(missing) - SHOWN_PAGES} more"
+                                                    if len(missing) > SHOWN_PAGES else "")
+        asked.append(UNCITED.format(pages=shown))
+        note("check_recall", "uncited", f"answered from {len(missing)} pages and named none")
+    if asked:
+        print("\n\n".join(asked), file=sys.stderr)
         sys.exit(2)
     sys.exit(0)
 

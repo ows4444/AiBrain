@@ -27,14 +27,18 @@ KEYS = {
     "act": ("act", [], ["actions", "allowed", "once", "policy"]),
     "act NAME": ("act", ["feel"], ["action", "failed", "line", "ran", "said", "tier", "why"]),
     "check": ("check", [], [
-        "ambiguous", "avg_degree", "broken", "claims", "gaps", "history", "links", "log", "log_unread", "log_unresolved",
-        "near_duplicates", "no_summary", "not_in_index", "orphans", "pages", "personal", "relations", "schema",
-        "secrets", "shared_names", "stubs", "to_dormant", "tuning", "undated", "untagged"]),
+        "agent_settings", "ambiguous", "avg_degree", "broken", "claims", "gaps", "history", "keep_out", "links", "log", "log_unread",
+        "log_unresolved",
+        "near_duplicates", "no_summary", "not_in_index", "orphans", "pages", "personal", "procedures", "question_set", "quotes",
+        "relations",
+        "schema", "superseding",
+        "secrets", "shared_names", "steps", "stubs", "to_dormant", "tuning", "undated", "unstated_limits", "untagged"]),
     "introspect": ("introspect", [], SUMMARY),
     "introspect --json": ("introspect", ["--json"], SUMMARY + [
         "candidate_pairs", "candidates", "contradictions", "decisions", "dormant", "due", "encoding", "gaps",
-        "intentions", "open", "people", "queue", "relations", "risk", "salience", "sources", "stale", "usage"]),
-    "introspect --due": ("introspect", ["--due"], SUMMARY + ["due", "risk"]),
+        "intentions", "missed_often", "open", "people", "queue", "relations", "risk", "salience", "sources", "stale",
+        "usage"]),
+    "introspect --due": ("introspect", ["--due"], SUMMARY + ["due", "missed_often", "risk"]),
     "introspect --salience": ("introspect", ["--salience"], SUMMARY + ["salience"]),
     "introspect --sources": ("introspect", ["--sources"], SUMMARY + ["sources"]),
     "introspect --people": ("introspect", ["--people"], SUMMARY + ["people"]),
@@ -53,7 +57,17 @@ KEYS = {
     "index": ("index", [], ["added", "changed", "listed", "removed", "written"]),
     "fingerprint": ("fingerprint", [], ["recorded"]),
     "ground": ("ground", ["senses/cepeda.md"], ["checked", "file", "ungrounded"]),
+    "quotes": ("quotes", [], ["checked", "cuts", "problems", "skipped"]),
     "handover": ("handover", [], ["date", "note", "returned", "scheduled", "waiting"]),
+    "next": ("next", [], ["date", "finished", "plans", "stall_days"]),
+    "howto": ("howto", ["review"], ["procedures", "task"]),
+    "agents": ("agents", [], ["agents", "page", "preset", "problems"]),
+    "allow": ("allow", ["index"], ["action", "did", "line", "page", "written"]),
+    "disallow": ("disallow", ["index"], ["action", "did", "line", "page", "written"]),
+    "keep-out": ("keep-out", ["add", "Project Nightjar"], ["did", "line", "number", "page", "written"]),
+    "setup": ("setup", [], ["agents_own", "agents_preset", "allowed", "character", "checkpoint", "date", "door", "goals",
+                            "keep_out", "numbers", "owner", "sessions", "settings", "setup_done"]),
+    "step": ("step", ["check"], ["action", "closed", "date", "steps", "written"]),
     "graph": ("graph", [], ["edges", "format", "nodes", "out"]),
     "export": ("export", ["spacing-effect", "--keep-titles", "--out", "{tmp}/exported"],
                ["exported", "out", "personal", "unlinked"]),
@@ -88,21 +102,24 @@ KEYS = {
     "forget --yes": ("forget", ["cepeda-2006", "--yes"], [
         "asset", "candidates", "citing", "episodes", "input", "other_inputs", "removed"]),
     "work": ("work", [], ["busy", "date", "did", "left", "may", "needs", "notified", "order", "why"]),
-    "tend --check": ("tend", ["--check"], ["at_risk", "contradictions", "date", "felt", "gaps", "inbox", "late", "needs",
-                                           "notified", "proposals", "rehearse", "reminders", "review", "revisit", "senses",
-                                           "sleep"]),
-    "schedule": ("schedule", [], ["brain", "cron", "did", "minutes", "plist", "runs", "set", "stale"]),
+    "tend --check": ("tend", ["--check"], ["at_risk", "contradictions", "date", "eval", "felt", "gaps", "inbox",
+                                           "inbox_waited", "judged", "late", "needs", "notified", "proposals", "reflect",
+                                           "rehearse", "reminders", "review", "revisit", "senses", "sleep", "stalled",
+                                           "thin"]),
+    "schedule": ("schedule", [], ["blocked", "brain", "cron", "did", "minutes", "plist", "protected", "runs", "set",
+                                  "stale"]),
     "eval": ("eval", [], ["problems", "retrieval"]),
     "eval --answers": ("eval", ["--answers", "{tmp}/answers.json"], ["answers", "problems", "retrieval"]),
     "eval --draft": ("eval", ["--draft", "2"], ["questions"]),
     "eval --set": ("eval", ["--set", "recall_floor=0.3"], ["problems", "retrieval", "set"]),
+    "eval --ablate": ("eval", ["--ablate"], ["ablation", "problems", "retrieval"]),
     "drill": ("drill", [], ["cases", "counts"]),
     "eval --from-log": ("eval", ["--from-log", "--root", "{root}"], ["from_log", "problems", "retrieval"]),
     "synth": ("synth", ["{tmp}/made", "--pages", "12"], ["links", "log_lines", "out", "pages"]),
     "bench": ("bench", ["--pages", "10"], ["commands", "hooks", "links", "log_lines", "pages", "repeat", "seed", "vault"]),
 }
 STATUSLINE = ["context", "decisions", "inbox", "line", "rehearse", "reminders", "senses", "sleep"]
-RECALL_ROW = sorted(ROW + ["against", "confidence", "flags", "from", "hop", "section"])
+RECALL_ROW = sorted(ROW + ["against", "confidence", "flags", "from", "hop", "replaced_by", "section"])
 
 
 class Brain(TempBrain):
@@ -279,7 +296,7 @@ class OneSurface(Brain):
                 self.assertEqual((str(refused.exception).splitlines()[-1], refused.exception.code), (why, code))
         r = run_brain(self.root, "recall")
         self.assertEqual((r.returncode, r.stdout), (2, ""))
-        self.assertTrue(r.stderr.startswith("usage: brain recall [-h] "))
+        self.assertTrue(r.stderr.startswith("usage: brain recall "))
         self.assertTrue(r.stderr.endswith("brain recall: error: the following arguments are required: query\n"))
 
     def test_help_for_one_command_names_its_arguments(self):

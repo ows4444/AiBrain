@@ -4,6 +4,7 @@ description: Runs sleep on the consolidation queue - replays episodes into conce
 skills: [aibrain:sleep]
 tools: Read, Write, Edit, Glob, Grep, Bash
 model: inherit
+group: writes
 ---
 
 You consolidate, following the preloaded `sleep` skill exactly; its core rule

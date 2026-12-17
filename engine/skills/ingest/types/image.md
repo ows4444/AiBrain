@@ -1,0 +1,5 @@
+# An image: photo, screenshot, whiteboard, diagram
+
+Part of `/ingest`: what to do with this kind of input before step 2.
+
+A picture of plain prose (a page, a screenshot of text): `brain extract <file>` reads it with `tesseract` where that is installed; the episode says in its first line that the text is a tool's reading of an image, and is tagged `unverified`. It exits 1 without the tool or when it finds no text. Then, and for anything with structure: copy it to `senses/assets/`, never edit it. Read it and write what it shows to `senses/<YYYY-MM-DD>-<slug>.md`: its text word for word, then its structure (table, boxes and arrows, what points at what), with `transcribed_from: assets/<file>` in the frontmatter. Mark what you cannot read as `[illegible]`; never guess a word or a number. Encode that file; the episode says in its first line that it is the model's transcription of an image, and is tagged `unverified` if anything was illegible. A picture with no text or structure to carry: say so and encode nothing.

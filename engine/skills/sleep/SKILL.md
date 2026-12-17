@@ -22,6 +22,13 @@ candidate, and episodes sharing a `url` or `input`, or relaying one piece of wor
 `origin: generated` episode from `/explore` never counts. Interleave: replay episodes oldest first so later evidence
 updates earlier pages, never the reverse.
 
+## Reads
+
+- `brain introspect --queue`, each queued episode, and the pages its candidates name
+- `brain introspect --links`, `--clusters` and `--dormant`
+- **Not** `senses/`: an episode is what its input said, and a gap in it is ingest's to fix
+- **Not** consolidated episodes, but as the cited evidence of a page being changed
+
 ## Stages
 
 1. **Replay.** Run `brain introspect --queue`. Its prediction errors (new
@@ -30,15 +37,22 @@ updates earlier pages, never the reverse.
    For each episode or reviewed decision awaiting consolidation, oldest
    first, and for each of its candidates:
    - a page exists: add what this episode contributes, cite it, update
-     `updated:`, link both ways. A contradiction is recorded with both
-     positions (CLAUDE.md > Disagreement), the page is tagged `disputed`, and
+     `updated:`, link both ways. Where the episode says the idea stops
+     holding (a hedge, a condition, an exception, in its source's terms), add
+     it under `## Where it stops`, cited; that is the source limiting itself,
+     not a disagreement, which goes under `## What argues against it`. A
+     contradiction is recorded with both positions (CLAUDE.md >
+     Disagreement), the page is tagged `disputed`, and
      the episode links it with `(contradicts:: [[page]])` when it states the
      disagreement. Check insights that link the page: a `## Current position`
      the episode undercuts gets the same treatment.
    - no page, named by two or more sources (or salient): create it with
      `brain new concept --title "<name>"` (an entity: `brain new entity
      --title "<name>" --kind <person | org | product | tool>`), which fills
-     the frontmatter from the template; never type it by hand. Concepts start
+     the frontmatter from the template; never type it by hand. Fill a new
+     concept's `## Where it stops` from the limits its episodes state, or
+     write that they state none (`brain check` lists an established concept
+     whose section is empty). Concepts start
      `established` with two sources, `emerging` with one salient episode. A concept made from one salient episode
      takes that episode's `salience:` on its own page: the owner's call,
      made on the episode and carried to what it became, so the concept
@@ -48,6 +62,14 @@ updates earlier pages, never the reverse.
      page its `answers:`: up to five short questions it answers, in the words
      the owner would ask them in before knowing its terms, one `  - question`
      per line; a page that later comes to answer something new gains a line.
+   - a way of doing something (steps the owner, or a source, follows to get
+     one thing done), named by two or more sources (or salient), with no
+     procedure yet: `brain new procedure --title "<how to ...>"`. Its steps
+     and pitfalls come from those episodes only, each ending with the
+     episode's own words, `"..." [[episode]]`; a step no episode states is
+     left out (`brain check` lists an uncited one). A procedure that exists
+     gains the episode's steps and pitfalls the same way; `emerging` becomes
+     `established` with two sources, as a concept does.
    - otherwise leave it on the episode. Not consolidating is correct here.
      A candidate raised only by generated episodes stays there however many
      explorations name it; once a real episode names it too, link the

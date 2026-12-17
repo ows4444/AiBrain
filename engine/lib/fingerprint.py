@@ -12,10 +12,11 @@ blessed by running this again: the owner restores it, or accepts the change
 by moving the edited copy in as a new input. The only writer of that file:
 `brain forget` adds its `forgotten` line through `append` here.
 """
-import datetime
 import hashlib
 import os
 import re
+
+from vault_model import clock_day
 
 FINGERPRINTS = os.path.join("hippocampus", "fingerprints.md")
 LINE = re.compile(r"^(\d{4}-\d{2}-\d{2}) ([0-9a-f]{64}) (.+)$")
@@ -136,7 +137,7 @@ def record(root, today=None):
     new = unrecorded(root)
     if not new:
         return []
-    day = (today or datetime.date.today()).isoformat()
+    day = (today or clock_day()).isoformat()
     append(root, [f"{day} {sha256(os.path.join(root, r))} {r}" for r in new])
     return new
 

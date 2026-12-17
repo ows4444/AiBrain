@@ -17,6 +17,13 @@ encoding into something the owner reads and acts on.
 Report on what the owner now knows, not on agent activity. Under a page.
 Three recommendations, not ten.
 
+## Reads
+
+- `brain since`, `brain feel` and the `brain introspect` views named below
+- a page only to name or ask about what a view lists
+- **Not** every page changed in the period: the views say what changed
+- **Not** `senses/`
+
 ## Workflow
 
 The `reviewer` agent can run this review in its own context: it reads and

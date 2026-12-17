@@ -14,7 +14,7 @@ from vault_model import LINK, LOG_LINE, LOG_PATH, parse_date
 
 # What vaultlib hands on to the commands. The rest is for the parts, which import it from here.
 __all__ = [
-    "Event", "GRADES", "MISSED", "moment", "as_written", "read_events", "unread_lines", "is_rehearsal_pass",
+    "Event", "GRADES", "MISSED", "moment", "as_written", "run_of", "read_events", "unread_lines", "is_rehearsal_pass",
     "is_rehearsal_miss", "rehearsal_grade",
 ]
 
@@ -40,6 +40,14 @@ def moment(day, time=""):
 def as_written(event):
     """The line an event was read from: its date, its time when it has one, the operation and the rest."""
     return " ".join(part for part in (event.date, event.time, event.op, event.rest) if part)
+
+
+def run_of(event):
+    """The run a line records, as a `critic` or `rollback` line names it: the line up to its arrow.
+
+    `2026-12-16 11:22 ingest senses/a.md`: its date, its time when it has one, the operation and what.
+    """
+    return " ".join(part for part in (event.date, event.time, event.op, event.what) if part)
 
 
 def read_events(root):

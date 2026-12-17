@@ -70,6 +70,9 @@ def run(root, args):
         note("act", "policy", f"{args.name}: {why}", root=root)
         raise Refused(f"brain act: {args.name} was not run: {why}")
     action = ACTIONS[args.name]
+    if action.command is None:  # allowed, and run by its hook with what it works on: nothing to run from here
+        raise Refused(f"brain act: {args.name} was not run: it runs from its hook, on what that hands it ({action.what}); "
+                      f"{POLICY_PATH} allows it")
     found = {"action": args.name, "tier": action.tier, "why": why, "ran": not args.dry_run, "failed": False,
              "said": "", "line": None}
     if args.dry_run:

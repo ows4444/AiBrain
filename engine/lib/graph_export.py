@@ -18,12 +18,11 @@ it is the brain in one file, to be shared no more freely than the pages.
 No dependencies.
 """
 import csv
-import datetime
 import json
 import os
 from xml.sax.saxutils import escape, quoteattr
 
-from vaultlib import Vault
+from vaultlib import Vault, clock_day
 
 FILES = {"csv": "edges.csv", "graphml": "graph.graphml", "html": "graph.html"}  # a format's default file
 TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "templates", "graph.html")
@@ -95,7 +94,7 @@ def run(root, args):
         write_graphml(out, pages, edges, relations)
     else:
         write_html(out, pages, edges, relations, f"{os.path.basename(os.path.realpath(root))}: the graph",
-                   datetime.date.today().isoformat())
+                   clock_day().isoformat())
     return {"nodes": len(pages), "edges": len(edges), "format": args.format, "out": out}
 
 

@@ -324,6 +324,14 @@ class Association(TempBrain):
         self.assertIn("dormant", rows["spacing-old"]["flags"])
         self.assertIsNone(rows["spacing-old"]["confidence"])
 
+    def test_an_unverified_page_says_so_in_its_row(self):
+        # /ingest tags an episode `unverified` when its input could not be read in full (an image read by OCR).
+        self.write("cortex/episodes/photo.md", page("episode", "A slide on spacing, half legible.", title="Slide photo",
+                                                    tags="[unverified]", created=ago(1)))
+        rows = {r["page"].stem: r["flags"] for r in self.brain().recall("spacing slide")}
+        self.assertIn("unverified", rows["photo"])
+        self.assertNotIn("unverified", rows["spacing"])
+
     def test_a_contradicted_page_names_what_says_the_opposite(self):
         # The flag alone left the other side to chance: a cut at --limit can drop the page that holds it.
         self.write("cortex/episodes/blog.md", page("episode", "Overrated (contradicts:: [[spacing]]).", title="Blog",
@@ -718,6 +726,68 @@ class AnswerTestSet(unittest.TestCase):
         self.assertEqual(a["uncovered_passed"], "1/2")
 
 
+
+class Ablation(unittest.TestCase):
+    """`brain eval --ablate`: each part of recall switched off on its own, and which way the numbers move."""
+
+    def ablate(self, *args):
+        r = run_brain(None, "eval", "--ablate", "--json", *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return {p["part"]: p for p in json.loads(r.stdout)["ablation"]}
+
+    def test_every_part_is_tried_and_one_that_carries_recall_is_seen_to_help(self):
+        parts = self.ablate()
+        self.assertEqual(list(parts), [name for name, _ in eval_script.ABLATED] + [eval_script.WORDINGS])
+        spread = parts["spread"]
+        self.assertEqual((spread["off"], spread["verdict"]), ({"spread_hops": 0}, "helps"))
+        self.assertTrue(any(c["now"] < c["was"] for c in spread["changes"]))  # without links, recall finds less
+        cut = parts["cut and abstain"]
+        self.assertEqual((cut["verdict"], {c["number"] for c in cut["changes"]}), ("helps", {eval_script.SILENT}))
+        self.assertEqual((parts["use lift"]["verdict"], parts["use lift"]["changes"]), ("off already", []))
+        self.assertEqual(parts["typed links"]["off"]["relation_supports"], 1.0)
+
+    def test_what_the_brain_or_the_run_holds_off_already_is_not_run(self):
+        self.assertEqual(self.ablate("--no-also")[eval_script.WORDINGS]["verdict"], "off already")
+        self.assertEqual(self.ablate("--set", "spread_hops=0")["spread"]["verdict"], "off already")  # --set lies under
+
+    def test_a_set_with_no_uncovered_question_and_no_other_wording(self):
+        with open(os.path.join(ENGINE, "eval", "questions.json"), encoding="utf-8") as fh:
+            covered = [{k: v for k, v in q.items() if k not in ("also", "project")}
+                       for q in json.load(fh)["questions"] if q.get("covered", True) and "held" not in q]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "mine.json")
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump({"questions": covered}, fh)
+            parts = self.ablate("--questions", path)
+            self.assertFalse(os.path.exists(os.path.join(tmp, "mine-baseline.json")))  # nothing is written
+        self.assertEqual(parts[eval_script.WORDINGS]["verdict"], "off already")  # no question carries one
+        self.assertNotIn("uncovered", {c["set"] for p in parts.values() for c in p["changes"]})
+
+    def test_the_text_says_what_each_part_earns(self):
+        r = run_brain(None, "eval", "--ablate")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = r.stdout
+        self.assertIn("\nablation: each part of recall switched off in turn, top 5; nothing was written\n", text)
+        self.assertRegex(text, r"\n  helps +spread \(spread_hops = 0\): \w+ \w+ [\d.]+ -> [\d.]+")
+        self.assertIn("\n  off already    use lift (use_lift = 0.0)\n", text)
+        self.assertIn(" typed links (relation_* = 1.0)", text)                       # one value for a family
+        self.assertIn(" project boost (project_boost = 1.0, project_seed = 0.0)", text)
+        self.assertIn(" other wordings (asked in the first wording only)", text)
+        self.assertRegex(text, r", and \d+ more\n")                                  # --json has every number
+        self.assertNotIn("ablation", run_brain(None, "eval").stdout)                 # not asked, not said
+
+    def test_it_takes_no_baseline_and_no_draft(self):
+        for extra in (["--save-baseline"], ["--draft", "2"]):
+            r = run_brain(None, "eval", "--ablate", *extra)
+            self.assertEqual(r.returncode, 1, extra)
+            self.assertIn("brain eval --ablate: it measures parts switched off, and writes nothing", r.stderr)
+
+    def test_a_verdict_is_read_from_which_way_the_numbers_moved(self):
+        verdict = eval_script.verdict
+        fell, rose = {"was": 1.0, "now": 0.5}, {"was": 0.5, "now": 1.0}
+        self.assertEqual([verdict([]), verdict([fell]), verdict([rose]), verdict([fell, rose])],
+                         ["no difference", "helps", "hurts", "mixed"])
+
 class Synthetic(unittest.TestCase):
     def test_a_synthetic_brain_passes_every_contract_and_is_reproducible(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -832,6 +902,68 @@ class OwnQuestionSet(TempBrain):
                                                        "are asked, their other wordings included; leave --no-also or "
                                                        "--save-baseline out\n"))
 
+
+
+class ANewerPageSupersedes(TempBrain):
+    """`(supersedes:: [[old]])` on a newer decision or episode: recall gives the new one first and flags the old one."""
+
+    def decision(self, name, title, body):
+        return self.write(f"cortex/decisions/{name}.md", page("decision", body, title=title, status="decided",
+                                                                created=ago(10), updated=ago(10)))
+
+    def setUp(self):
+        super().setUp()
+        self.decision("paper-notes", "Paper notes", "Meeting notes go in the paper notebook, one notebook a year.\n")
+        self.decision("app-notes", "App notes", "We moved them to the app. (supersedes:: [[paper-notes]])\n")
+
+    def test_the_newer_page_is_brought_in_first_and_the_old_one_flagged(self):
+        rows = self.brain().recall("which notebook each year", hops=0)  # its words reach the old page only
+        self.assertEqual([r["page"].stem for r in rows[:2]], ["app-notes", "paper-notes"])
+        new, old = rows[0], rows[1]
+        self.assertEqual((new["from"].stem, new["seed"], new["replaced_by"]), ("paper-notes", False, None))
+        self.assertIn("replaced", old["flags"])
+        self.assertEqual(old["replaced_by"].stem, "app-notes")
+        self.assertGreater(new["score"], old["score"])
+        text = run_brain(self.root, "recall", "which notebook each year").stdout
+        self.assertIn("replaced by: cortex/decisions/app-notes.md (read it first; this is what it took the place of)",
+                      text)
+        self.assertLess(text.index("cortex/decisions/app-notes.md"), text.index("cortex/decisions/paper-notes.md"))
+        found = json.loads(run_brain(self.root, "recall", "meeting notes notebook", "--json").stdout)["results"]
+        self.assertEqual({r["page"]: r["replaced_by"] for r in found}["cortex/decisions/paper-notes.md"],
+                         "cortex/decisions/app-notes.md")
+
+    def test_the_end_of_a_chain_stands_in_and_leads_a_named_page(self):
+        self.decision("wiki-notes", "Wiki notes", "Now the team wiki holds them. (supersedes:: [[app-notes]])\n")
+        v = self.brain()
+        self.assertEqual(v.newest(v.resolve("paper-notes")).stem, "wiki-notes")
+        self.assertIsNone(v.newest(v.resolve("wiki-notes")))
+        rows = v.recall("paper notes", hops=0, floor=0.99)  # the question names the old page; nothing else passes
+        self.assertEqual([r["page"].stem for r in rows][:2], ["wiki-notes", "paper-notes"])
+        self.assertIn("named", rows[1]["flags"])
+
+    def test_check_holds_the_rule_kind_once_and_no_loop(self):
+        self.write("cortex/concepts/notes.md", concept("Notes. (supersedes:: [[paper-notes]])\n", title="Notes"))
+        self.write("cortex/episodes/talk.md", page("episode", "A talk. (supersedes:: [[app-notes]])\n", title="Talk",
+                                                   created=ago(5), updated=ago(5)))
+        self.decision("other-notes", "Other notes", "Elsewhere. (supersedes:: [[paper-notes]])\n")
+        self.decision("loop-a", "Loop A", "A. (supersedes:: [[loop-b]]) (supersedes:: [[lead-in]])\n")
+        self.decision("lead-in", "Lead in", "Before the loop.\n")  # leads into a loop it is no part of
+        self.decision("loop-b", "Loop B", "B. (supersedes:: [[loop-a]])\n")
+        r = run_brain(self.root, "check", "--json")
+        self.assertEqual(r.returncode, 1)
+        said = json.loads(r.stdout)["superseding"]
+        self.assertIn("cortex/concepts/notes.md: (supersedes:: [[paper-notes]]) is on a concept; only a decision or an "
+                      "episode replaces another", said)
+        self.assertIn("cortex/episodes/talk.md: (supersedes:: [[app-notes]]) names a decision; a episode replaces a "
+                      "episode", said)
+        self.assertIn("cortex/decisions/paper-notes.md: superseded by 3 pages (cortex/concepts/notes.md, "
+                      "cortex/decisions/app-notes.md, cortex/decisions/other-notes.md); the newest of them supersedes "
+                      "the others", said)
+        self.assertIn("cortex/decisions/loop-a.md: its supersedes:: links come back to it (loop-a -> loop-b)", said)
+        self.assertIn("supersedes:: links that break its rule", run_brain(self.root, "check").stdout)
+        self.assertFalse([line for line in said if line.startswith("cortex/decisions/lead-in.md")])  # listed once, from the loop
+        v = self.brain()
+        self.assertEqual(v.newest(v.resolve("loop-a")).stem, "loop-b")  # a loop still names a page, and stops
 
 class TheSectionToReadFirst(TempBrain):
     """Recall names, for each page, the section that holds the words of the question its title does not."""
@@ -983,6 +1115,78 @@ class TheBrainAsItWas(TempBrain):
         self.assertIsNone(fresh.let_go("term_cache"))  # fill_cache lets the cache's file go
 
 
+class WhatIBelievedThen(TempBrain):
+    """E2: `--as-of DATE` reads the pages as the brain's last commit on or before that day held them."""
+
+    def git(self, *args, day=None):
+        when = {"GIT_AUTHOR_DATE": f"{day}T12:00:00", "GIT_COMMITTER_DATE": f"{day}T12:00:00"} if day else {}
+        subprocess.run(["git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                       capture_output=True, check=True, env=dict(os.environ, **when))
+
+    def spacing(self, claim, summary):
+        self.write("cortex/concepts/spacing.md", page("concept", f"{claim}\n", title="Spacing effect",
+                                                      status="established", summary=summary,
+                                                      created="2026-01-01", updated="2026-01-01"))
+
+    def recall(self, *args):
+        r = run_brain(self.root, "recall", "how far apart should study sessions be", *args, "--json")
+        return r.returncode, (json.loads(r.stdout) if r.returncode == 0 else r.stderr)
+
+    def test_each_commit_is_recalled_as_it_was(self):
+        self.assertIn("the brain is not a git repository with commits", self.recall("--as-of", "2026-09-01")[1])
+        self.spacing("Study sessions should be a day apart.", "Sessions a day apart.")
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "first", day="2026-09-01")
+        self.spacing("Study sessions should be a week apart, the gap growing.", "Sessions a week apart, growing.")
+        self.write("cortex/concepts/later.md", page("concept", "How far apart study sessions should be, later on.\n",
+                                                    title="Later", status="established", summary="Later.",
+                                                    created="2026-01-01", updated="2026-01-01"))
+        self.git("add", "-A")
+        self.git("commit", "-qm", "second", day="2026-10-01")
+        self.spacing("Study sessions should be a month apart, far apart.", "Sessions a month apart.")  # never committed: never read
+        code, then = self.recall("--as-of", "2026-09-15")
+        self.assertEqual(code, 0, then)
+        self.assertEqual(then["as_of"]["date"], "2026-09-15")
+        self.assertEqual(then["as_of"]["committed"], "2026-09-01")
+        self.assertEqual([(r["page"], r["summary"]) for r in then["results"]],
+                         [("cortex/concepts/spacing.md", "Sessions a day apart.")])
+        code, later = self.recall("--as-of", "2026-10-01")
+        self.assertEqual(later["as_of"]["committed"], "2026-10-01")
+        self.assertIn(("cortex/concepts/spacing.md", "Sessions a week apart, growing."),
+                      [(r["page"], r["summary"]) for r in later["results"]])
+        self.assertIn("cortex/concepts/later.md", [r["page"] for r in later["results"]])
+        code, now = self.recall()
+        self.assertNotIn("as_of", now)
+        self.assertIn("Sessions a month apart.", [r["summary"] for r in now["results"]])
+        text = run_brain(self.root, "search", "study sessions apart", "--as-of", "2026-09-15").stdout
+        self.assertIn(f"  as of 2026-09-15: the pages as commit {then['as_of']['commit']} (2026-09-01) held them", text)
+        nothing = run_brain(self.root, "search", "zebra", "--as-of", "2026-09-15").stdout
+        self.assertIn("as of 2026-09-15", nothing)
+        self.assertIn("no commit on or before 2026-08-01", self.recall("--as-of", "2026-08-01")[1])
+        self.assertIn("'last spring' is no date", self.recall("--as-of", "last spring")[1])
+        with mock.patch.object(tempfile, "tempdir", self.write("scratch/.keep", "")[:-len("/.keep")]):
+            self.assertEqual(commands.call("recall", ["sessions", "--as-of", "2026-09-15"], root=self.root)["as_of"]
+                             ["committed"], "2026-09-01")
+            self.assertEqual(os.listdir(tempfile.tempdir), [".keep"])  # the copy read is removed once read
+
+    def test_a_machine_without_git_reads_no_earlier_version(self):
+        import search
+        with mock.patch.object(search.subprocess, "run", side_effect=OSError("no git")):
+            with self.assertRaises(commands.Refused) as caught:
+                commands.call("recall", ["sessions", "--as-of", "2026-09-15"], root=self.root)
+        self.assertIn("not a git repository with commits", str(caught.exception))
+
+    def test_a_commit_that_holds_no_page_of_the_brain_is_refused(self):
+        self.git("init", "-q")
+        self.write("notes.txt", "x\n")
+        self.git("add", "notes.txt")
+        self.git("commit", "-qm", "not a brain yet", day="2026-09-01")
+        code, why = self.recall("--as-of", "2026-09-02")
+        self.assertEqual(code, 1)
+        self.assertIn("holds no page of the brain", why)
+
+
 class ReplayOfTheLog(TempBrain):
     """`brain eval --from-log`: every question the log holds, asked again of the brain as it was that day."""
 
@@ -1053,6 +1257,15 @@ class ReplayOfTheLog(TempBrain):
             "    2026-08-01 what is alpha -> beta; alpha came first"])
         self.assertEqual(out.splitlines()[8:], ["  uncovered questions recall still lists pages for: 1 of 2",
                                                 "    2026-08-26 alpha and the weather (2 pages)"])
+
+    def test_the_parts_of_recall_are_tried_on_the_log_s_questions_too(self):
+        parts = {p["part"]: p for p in self.replay("--ablate")["ablation"]}
+        self.assertEqual(parts["spread"]["verdict"], "helps")  # beta is reached only along the link
+        self.assertEqual(parts[eval_script.WORDINGS]["verdict"], "off already")  # a logged question has one wording
+        code, out = self.text("--root", self.root, "--ablate")
+        self.assertEqual(code, 0)
+        self.assertIn("\nablation: each part of recall switched off in turn, top 5; nothing was written\n", out)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "motor")))
 
     def test_it_is_the_brain_one_is_in_unless_another_is_named(self):
         self.assertEqual(self.text(cwd=self.root), self.text("--root", self.root))

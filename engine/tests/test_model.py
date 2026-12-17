@@ -1,12 +1,14 @@
 """Pages, frontmatter and the registries: what a page is and what it may say. Run: brain test"""
+import datetime
 import json
 import os
 import re
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
-from support import BRAIN_CLAUDE, DECIDED, ENGINE, HOOKS, TempBrain, page, run_brain, vaultlib
+from support import BRAIN_CLAUDE, DECIDED, ENGINE, HOOKS, TODAY, TempBrain, page, run_brain, vaultlib
 
 OBSIDIAN_NOTE = """---
 title: "LLM wiki: a pattern"
@@ -188,7 +190,8 @@ class Registry(TempBrain):
         self.assertEqual({kind: vaultlib.system_path(kind) for kind in vaultlib.SYSTEM_PATHS},
                          {"log": vaultlib.LOG_PATH, "index": index.INDEX, "metrics": introspect.METRICS,
                           "tuning": vaultlib.TUNING_PATH, "policy": vaultlib.POLICY_PATH,
-                          "fingerprints": fingerprint.FINGERPRINTS, "intentions": os.path.join("hippocampus", "intentions.md")})
+                          "fingerprints": fingerprint.FINGERPRINTS, "intentions": os.path.join("hippocampus", "intentions.md"),
+                          "keep-out": vaultlib.KEEP_OUT_PATH, "agents": os.path.join("hippocampus", "agents.md")})
         self.assertEqual(tuple(vaultlib.TYPE_FOLDERS), vaultlib.PAGE_TYPES)
         for folder in vaultlib.TYPE_FOLDERS.values():  # and a new brain has every one of them
             self.assertTrue(os.path.isdir(os.path.join(ENGINE, "templates", "brain", "cortex", folder)), folder)
@@ -237,6 +240,53 @@ class TemplateSync(unittest.TestCase):
     def test_brain_claude_md_matches_template_outside_owner(self):
         self.assertEqual(self.without_owner(BRAIN_CLAUDE),
                          self.without_owner(os.path.join(ENGINE, "templates", "brain", "CLAUDE.md")))
+
+    @unittest.skipUnless(os.path.exists(BRAIN_CLAUDE), "the engine is not inside a brain")
+    def test_brain_system_pages_begin_as_their_templates(self):
+        # What a system page says of itself, above its first `## ` (all of it, on a page with none), is the
+        # engine's: a change to the template is made to this brain's page in the same commit. Below is the brain's.
+        templates = os.path.join(ENGINE, "templates", "brain", "hippocampus")
+        for name in sorted(os.listdir(templates)):
+            with open(os.path.join(templates, name), encoding="utf-8") as fh:
+                template = fh.read()
+            head = template[:re.search(r"^## |\Z", template, re.M).start()]
+            with open(os.path.join(os.path.dirname(BRAIN_CLAUDE), "hippocampus", name), encoding="utf-8") as fh:
+                page = fh.read()
+            self.assertEqual(page[:len(head)], head, f"hippocampus/{name} no longer begins as its template")
+
+
+class TheClock(TempBrain):
+    """BRAIN_TODAY moves every date the engine writes or judges by, and only a real day is taken."""
+
+    def test_unset_it_is_the_machines_and_set_it_is_that_day_at_the_machines_time(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop(vaultlib.CLOCK_ENV, None)
+            self.assertEqual(vaultlib.clock_day(), datetime.date.today())
+            os.environ[vaultlib.CLOCK_ENV] = " 2026-10-03 "
+            self.assertEqual(vaultlib.clock_day(), datetime.date(2026, 10, 3))
+            self.assertLess(abs((vaultlib.clock() - datetime.datetime.combine(
+                datetime.date(2026, 10, 3), datetime.datetime.now().time())).total_seconds()), 5)
+            self.assertEqual(vaultlib.Vault(self.root).today, datetime.date(2026, 10, 3))
+            for wrong in ("2026-13-01", "yesterday", "03/10/2026"):
+                os.environ[vaultlib.CLOCK_ENV] = wrong
+                with self.assertRaises(ValueError) as refused:
+                    vaultlib.clock()
+                self.assertIn("is not a day written YYYY-MM-DD", str(refused.exception))
+
+    def test_the_command_writes_and_judges_on_that_day(self):
+        made = run_brain(self.root, "new", "concept", "--title", "Spacing effect", today=TODAY)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        with open(os.path.join(self.root, "cortex", "concepts", "spacing-effect.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertIn(f"created: {TODAY.isoformat()}", text)
+        logged = run_brain(self.root, "log", "health", "the clock", "--result", "checked", today=TODAY)
+        self.assertEqual(logged.returncode, 0, logged.stderr)
+        with open(os.path.join(self.root, "hippocampus", "log.md"), encoding="utf-8") as fh:
+            self.assertRegex(fh.read(), rf"\n{TODAY.isoformat()} \d\d:\d\d health the clock -> checked\n")
+        # Without it, the machine's day: the setting reaches only the process it was given to.
+        self.assertEqual(run_brain(self.root, "new", "concept", "--title", "Testing effect").returncode, 0)
+        with open(os.path.join(self.root, "cortex", "concepts", "testing-effect.md"), encoding="utf-8") as fh:
+            self.assertIn(f"created: {datetime.date.today().isoformat()}", fh.read())
 
 
 if __name__ == "__main__":

@@ -121,6 +121,40 @@ class TheJob(Unattended):
         again = self.schedule("--set")  # which is all it takes
         self.assertEqual((again["did"], again["runs"], again["stale"]), ("set again", "brain work --notify", ""))
 
+    def test_a_job_macos_refuses_is_said_to_run_nothing(self):
+        # A launchd job may not read ~/Desktop, ~/Documents or ~/Downloads until its Python has Full Disk Access:
+        # each run fails in its own log, and the job still looks set.
+        self.schedule("--set")
+        log = os.path.join(self.root, ".cache", "schedule.log")
+        refused = (f"{sys.executable}: can't open file '{schedule.BRAIN}': [Errno 1] Operation not permitted\n")
+        with open(log, "w", encoding="utf-8") as fh:
+            fh.write(refused * 3)
+        found = self.schedule()
+        self.assertIn("macOS refused its last run (Operation not permitted)", found["blocked"])
+        self.assertEqual(self.text().splitlines(),
+                         [f"schedule: set, and it runs nothing: macOS refused its last run (Operation not permitted): give "
+                          f"{sys.executable} Full Disk Access in System Settings > Privacy & Security, or keep the brain "
+                          "outside ~/Desktop, ~/Documents, ~/Downloads", f"  {self.plist}"])
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write("work, 2026-10-03: nothing to carry out\n\n")  # a run that got through: the last line is its own
+        self.assertEqual(self.schedule()["blocked"], "")
+        os.remove(log)
+        self.assertEqual(self.schedule()["blocked"], "")  # no run yet
+
+    def test_setting_a_job_for_a_brain_macos_keeps_from_background_jobs_warns(self):
+        desktop = os.path.join(self.home, "Desktop", "notes", "brain")
+        os.makedirs(desktop)
+        self.assertEqual(schedule.protected(desktop), "Desktop")
+        self.assertEqual(schedule.protected(os.path.join(self.home, "Documents")), "Documents")
+        self.assertEqual(schedule.protected(os.path.join(self.home, "Desktopish")), "")
+        self.assertEqual(schedule.protected(self.root), "")
+        self.assertNotIn("Full Disk Access", self.text("--set"))
+        with mock.patch.object(schedule, "protected", lambda root: "Desktop"):
+            said = self.text("--set")
+            self.assertIn(f"this brain is in ~/Desktop, which macOS keeps from background jobs: until {sys.executable} "
+                          "has Full Disk Access (System Settings > Privacy & Security), every run is refused", said)
+            self.assertNotIn("Full Disk Access", self.text())  # said when it is set; after that the log tells
+
     def test_a_job_launchd_will_not_start_is_not_left_behind(self):
         self.env(FAIL="1")
         with self.assertRaises(commands.Refused) as refused:

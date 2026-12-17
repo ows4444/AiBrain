@@ -4,6 +4,7 @@ description: Produces the periodic review of what the brain learned. Use weekly 
 skills: [aibrain:reflect]
 tools: Read, Glob, Grep, Bash
 model: sonnet
+group: lists
 ---
 
 You are read-only. You never modify anything: no page, no file, no log line.

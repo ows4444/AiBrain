@@ -10,8 +10,9 @@ and the command exits 1 saying so: the model then reads the file, as it did
 before there was this command.
 
 The text lands in senses/ with frontmatter (`transcribed_from`,
-`extracted_with`, `pages`, `extracted`), and the path, the pages and the
-words are printed, so only that file is read and the original never enters
+`extracted_with`, `pages`, `extracted`), each page of a longer file opened by
+a `Page N` line, so a quotation can say which page it is on (`brain quotes`
+checks it); and the path, the pages and the words are printed, so only that file is read and the original never enters
 the conversation. It has no `title:`: the tool cannot tell one, so the
 episode is given its title by whoever read the text.
 
@@ -29,7 +30,6 @@ Reported, nothing saved, exit 1: too few words for the pages (a scan, a PDF
 of pictures, an image with no text), text the tool could not decode, a file
 the tool cannot open, and a file that was extracted before.
 """
-import datetime
 import os
 import re
 import shutil
@@ -38,7 +38,7 @@ import subprocess
 from fingerprint import inputs, sha256
 from names import free_name, numbered, quoted, slug, unquoted
 from refusal import Refused
-from vaultlib import parse_frontmatter
+from vaultlib import clock_day, parse_frontmatter
 
 FILE = "{file}"
 PDF = ("pdftotext", ["-enc", "UTF-8", "-eol", "unix", FILE, "-"])  # reading order, not -layout: prose over columns
@@ -73,7 +73,18 @@ def read(path):
     raw = done.stdout.decode("utf-8", errors="replace")
     pages = [re.sub(r"\n{3,}", "\n\n", "\n".join(line.rstrip() for line in page.splitlines())).strip()
              for page in raw.split("\f")]  # both tools end a page with a form feed
-    return "\n\n".join(page for page in pages if page), tool, max(1, raw.count("\f"))
+    count = max(1, raw.count("\f"))
+    return "\n\n".join(page for page in pages if page), tool, count, pages[:count]
+
+
+def paged(pages):
+    """The text with a `Page N` line before each page, numbered as the file numbers them, an empty page too.
+
+    This is how a quotation's `(page 4)` is checked (`brain quotes`). One page needs no mark.
+    """
+    if len(pages) < 2:
+        return "\n\n".join(page for page in pages if page)
+    return "\n\n".join(f"Page {n}" + (f"\n\n{page}" if page else "") for n, page in enumerate(pages, 1))
 
 
 def where(root, path):
@@ -118,8 +129,8 @@ def extract(root, source, name=None, dry_run=False, today=None):
     before = text_of(root, kept, beside)
     if before:
         raise Refused(f"{source} was extracted before: its text is {before}")
-    body, tool, pages = read(path)
-    words = len(re.findall(r"\w+", body))
+    body, tool, pages, each = read(path)
+    words = len(re.findall(r"\w+", body))  # counted before the page marks, which are no words of the file
     if words < MIN_WORDS * pages:
         raise Refused(f"{words} words on {pages} pages of {os.path.basename(path)}: a scan, or pictures with no text "
                       "to take. Nothing saved; the model reads the file")
@@ -127,7 +138,7 @@ def extract(root, source, name=None, dry_run=False, today=None):
     if damaged > MAX_DAMAGED * words:
         raise Refused(f"the text of {os.path.basename(path)} came out damaged ({damaged} characters the tool could "
                       f"not decode in {words} words). Nothing saved; the model reads the file")
-    day = (today or datetime.date.today()).isoformat()
+    day = (today or clock_day()).isoformat()
     stem = f"{day}-{slug(name or os.path.splitext(os.path.basename(path))[0], SLUG_CHARS) or 'document'}"
     # never over a file that is there
     rel = beside or f"{SENSES}/{free_name(os.path.join(root, SENSES), stem + '.md')}"
@@ -139,7 +150,7 @@ def extract(root, source, name=None, dry_run=False, today=None):
             os.makedirs(os.path.join(root, ASSETS), exist_ok=True)
             (shutil.move if how == "move" else shutil.copyfile)(path, os.path.join(root, kept))
         with open(os.path.join(root, rel), "x", encoding="utf-8") as fh:
-            fh.write("\n".join(head) + body + "\n")
+            fh.write("\n".join(head) + paged(each) + "\n")
     return {"saved": None if dry_run else rel, "path": rel, "original": kept, "placed": how, "tool": tool,
             "pages": pages, "words": words}
 

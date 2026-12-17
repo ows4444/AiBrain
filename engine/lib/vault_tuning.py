@@ -61,7 +61,8 @@ THRESHOLDS = {name: Threshold(*spec) for name, spec in {
     "stale_days": (90, 1, 3650, "days without an edit before a concept counts as stale, and recall asks whether "
                                  "it or an insight still holds"),
     "stub_words": (40, 1, 1000, "a concept, entity or insight with fewer words than this and no links is a stub"),
-    "dormant_days": (180, 1, 3650, "days unlinked, unrecalled and unedited before a page is proposed for dormant/"),
+    "dormant_days": (180, 1, 3650, "days unrecalled and unedited, with no page in use linking it, before a page is "
+                                   "proposed for dormant/"),
     "salience_stretch": (0.5, 0.0, 5.0, "each salience level from 1 to 3 adds this share of dormant_days before "
                                          "the page fades"),
     # -- rehearsal -------------------------------------------------------------
@@ -70,8 +71,23 @@ THRESHOLDS = {name: Threshold(*spec) for name, spec in {
     "rehearsal_days": ((1, 3, 7, 14, 30, 60, 120), 1, 3650, "days until the next rehearsal, by spaced rehearsals "
                                                              "passed; the last one holds from then on"),
     "risk_min_attempts": (3, 1, 100, "rehearsals of a page before its miss rate is shown"),
+    # A page missed in at least this share of its rehearsals, once it has risk_min_attempts, is one the owner
+    # keeps losing: listed apart under --due, and asked right after the pages a goal depends on.
+    "at_risk_share": (0.5, 0.0, 1.0, "share of its rehearsals missed that makes a page one the owner keeps losing"),
     # -- goals -----------------------------------------------------------------
     "goal_stale_days": (30, 0, 3650, "days past its date before a goal stops protecting its pages"),
+    # The weekly review is /reflect save, which logs `write digest <period>`. It is due once this many days have
+    # passed since the last one and something new came in since; with nothing new there is nothing to review.
+    "review_days": (7, 1, 365, "days after the last saved digest (/reflect save) before the next one is due"),
+    # A session the owner's policy lets the SessionEnd hook keep (hooks/capture_session.py) leaves no note when it
+    # says less than this: a session opened to look at one thing is no input.
+    "capture_min_messages": (2, 1, 1000, "messages the owner typed in a session before it is kept as a note in inbox/"),
+    "capture_min_chars": (200, 0, 100000, "characters the owner typed in a session before it is kept as a note in "
+                                          "inbox/"),
+    # A note left in inbox/ is input the brain does not have yet; the digest gives its age once it has waited this long.
+    "inbox_wait_days": (1, 0, 365, "days a note may wait in inbox/ before the digest says how long it has waited"),
+    # A plan whose last step closed this long ago (or that started this long ago, none closed) has stalled.
+    "stall_days": (7, 1, 90, "days with no step of a plan closed before the plan counts as stalled"),
     "goal_slip_days": (30, 0, 3650, "an open goal due within this many days, with nothing done lately, is at risk"),
     "activity_days": (28, 1, 3650, "how far back an edit or a recall counts as work toward a goal"),
     # -- decisions -------------------------------------------------------------
@@ -134,11 +150,18 @@ THRESHOLDS = {name: Threshold(*spec) for name, spec in {
     "relation_part_of": (1.1, 0.1, 10.0, "how much a `part-of` link carries activation"),
     "relation_applies": (1.1, 0.1, 10.0, "how much an `applies` link carries activation"),
     "relation_contradicts": (1.0, 0.1, 10.0, "how much a `contradicts` link carries activation"),
+    "relation_supersedes": (1.0, 0.1, 10.0, "how much a `supersedes` link carries activation"),
     "unlinked_association": (0.5, 0.0, 10.0, "how strongly two pages only ever recalled together, with no link, "
                                               "associate"),
     "project_boost": (1.5, 0.0, 100.0, "--project: how much more a hit counts when the project links it"),
     "project_seed": (0.2, 0.0, 1.0, "--project: how strongly a page it links joins the seeds when it was no hit"),
     "strength_lift": (0.05, 0.0, 1.0, "how much each rehearsal level the owner holds lifts a page's score"),
+    # A question that names a time ("last week", "in March") leans toward the episodes and decisions that came
+    # into the brain then (timeref): each is lifted by time_boost wherever recall reaches it, and when the
+    # question's other words reach too little ("what did I read last week") they seed it at time_seed and are
+    # what it lists. A question naming no time, or a time nothing came in, is untouched by either.
+    "time_seed": (0.5, 0.0, 1.0, "a question whose words reach too little: how strongly a page dated in its time seeds recall"),
+    "time_boost": (0.5, 0.0, 10.0, "a question naming a time: how much more a page dated in it scores"),
     # A page's own recalls do not move its rank unless a brain says so: use_lift is 0 until a
     # replay of that brain's log shows it helps (`brain eval --from-log --set use_lift=0.2`,
     # against the same run without it). Every recall line naming the page counts, fading as

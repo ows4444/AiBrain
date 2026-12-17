@@ -4,12 +4,13 @@
     brain check [--json] [--guard]        broken links, schema, index drift, edited inputs (exit 1 on a defect)
     brain introspect [--queue|--due|...]  health metrics, queues, graph views
     brain search QUERY [--type ...]       pages by their words (BM25), --dormant too
-    brain recall QUERY [--type ...]       words, then association along links; confidence and flags; --project too
+    brain recall QUERY [--type ...]       words, then association along links; confidence and flags; --project, --as-of DATE too
     brain since FROM [--until TO]         what was made, changed, asked and rehearsed in a period
     brain log OP [WHAT] [--pages ...]     write one checked line to the log: the operation, the pages, today's date
     brain index [--dry-run]               rewrite the listing of hippocampus/index.md from the pages and their summaries
     brain fingerprint                     record a hash of each new input in senses/
     brain ground FILE | -                 a drafted answer or piece: links, numbers and quotations with no page behind them
+    brain quotes [PAGE ...] [--show-cuts] the quotations on episodes, each found word for word in its input, where it says
     brain graph [out] [--format ...]      the link graph as CSV or GraphML
     brain export PAGE ... | --published   pages for outside use, into motor/export/
     brain errors [--since D] [--tail N]   what the hooks swallowed or refused (.cache/errors.log), for refactoring
@@ -24,7 +25,7 @@
     brain import obsidian VAULT           notes kept in another tool into senses/, one input a note; never overwrites
     brain inbox                           what waits in inbox/, sorted: ready, duplicate, credential, forgotten, not text
     brain new TYPE [--from senses/FILE]   a page from its template, frontmatter filled in from the input
-    brain mcp                             a read-only MCP server on stdin and stdout, for other programs and Claude Code: search, recall, since, gaps, waiting, character, handed, feel
+    brain mcp                             a read-only MCP server on stdin and stdout, for other programs and Claude Code: search, recall, since, gaps, waiting, character, handed, feel, howto
     brain chats EXPORT OUT [...]          a Claude or ChatGPT export, one file per conversation
     brain session [TRANSCRIPT]            what the owner typed in this conversation, for /ingest session
     brain forget SOURCE [--yes]           what rests on one input; with the owner's yes, remove it and its episodes
@@ -34,9 +35,17 @@
     brain tend --check [--notify]         everything that needs the owner, in one read-only digest; --notify shows it on the screen
     brain act [NAME] [--dry-run]          run one action of the brain's own if hippocampus/policy.md allows it now; alone, list them
     brain work [--notify] [--dry-run]     one round: carry out the reminders that are due and allowed, a step each, then say what waits
+    brain howto TASK                      how the owner does a task: its procedures' steps and pitfalls, each from its sources
+    brain allow ACTION [--why TEXT]       the owner's leave for an action to run with nobody there (`! brain allow ...`)
+    brain disallow ACTION                 take that leave back (the owner's, typed with `!`)
+    brain keep-out add|remove PHRASE      a phrase no page may hold (the owner's, typed with `!`); never repeated
+    brain agents [NAME]                   each helper agent's model and effort here, and what a handoff passes
+    brain setup                           where each setting stands (sessions, upkeep, door, keep-out, ...) and how to change it
+    brain next                            each plan's next open step, the stalled plans first; read-only
+    brain step check|done|reopen [...]    close a plan's steps by the checks under them, or on the owner's word; logged
     brain handover                        what is handed to another program and not reported on yet, each with its name; read-only
     brain schedule [--set | --remove]     have this machine run that every few minutes with no session open (a launchd job)
-    brain eval [--from-log] [--set N=V]   the answer test set, or with --from-log every question in the log replayed; --set tries a threshold
+    brain eval [--from-log] [--set N=V]   the answer test set, or with --from-log every question in the log replayed; --set tries a threshold, --ablate each part of recall switched off
     brain synth OUT [--pages N]           a synthetic brain of any size, for testing the engine
     brain bench [--pages N] [--json]      how long each instrument takes on a synthetic brain: run before and after a change
     brain drill [--json]                  the acting loop on made-up cases: what it did rightly, without leave, twice; run after a change to it

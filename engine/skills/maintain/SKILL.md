@@ -19,6 +19,13 @@ Fix what is mechanical. Never delete, merge, split or move a page without
 listing it and getting a yes, and never touch `maintained_by: human` pages
 without naming them.
 
+## Reads
+
+- `brain check --json` and `brain introspect`
+- for a judgement (merge, split, settle, a stub), the pages named, and a stub's episodes
+- **Not** `senses/`: a repair works on pages, never on inputs
+- **Not** pages no instrument named, to hunt problems by eye
+
 ## Audit
 
 1. `brain check --json` and `brain introspect`.
@@ -51,13 +58,14 @@ without naming them.
 **Rename.** Check the new name against existing names and aliases (`brain
 check` fails on a name two pages answer to); rename the file and `title`; add
 the old title to `aliases`; update every inbound link: pages, `index.md`,
-project pages (`prefrontal/*/CLAUDE.md`) and Goals in `OWNER.md`; log old -> new; verify with `brain check`, which checks all four. Do not
+project pages (`prefrontal/*/CLAUDE.md`), Goals in `OWNER.md`, and the pages the owner's question set
+expects (`motor/eval-questions.json`); log old -> new; verify with `brain check`, which checks all five. Do not
 rename a heavily linked page for style.
 
 **Merge** (only on approval). Survivor by canonical name, not length. Every
 distinct claim survives with its source; differing claims both stay. Old title
-becomes an alias. Redirect every inbound link, in project pages and the Goals in
-`OWNER.md` too. Log first, then delete the old
+becomes an alias. Redirect every inbound link, in project pages, the Goals in
+`OWNER.md` and the question set's expected pages too. Log first, then delete the old
 page, run `brain index`, verify. If the two pages disagree on a fact, they may
 not be duplicates: ask.
 

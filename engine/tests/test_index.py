@@ -62,7 +62,7 @@ class IndexCommand(TempBrain):
             "- [[forgetting-curve]]",
             "- [[spacing-effect]] - Study spread over days is kept longer than the same study in one sitting.", "",
             "## Entities", "", "_Nothing yet._", "", "## Insights", "", "_Nothing yet._", "",
-            "## Decisions", "", "_Nothing yet._", "",
+            "## Procedures", "", "_Nothing yet._", "", "## Decisions", "", "_Nothing yet._", "",
             "## Episodes", "", "- [[cepeda-2006]] - A review of 254 studies of spacing.", "", ""]))
         self.assertEqual(self.check()["not_in_index"], [])
         self.assertEqual(index.rebuild(self.root, today=TODAY)["changed"], False)  # a second run has nothing to do
@@ -94,7 +94,7 @@ class IndexCommand(TempBrain):
     def test_a_page_of_no_known_type_is_still_listed(self):
         self.write("cortex/concepts/stray.md", page("note", title="Stray", **DATES))
         index.rebuild(self.root, today=TODAY)
-        self.assertIn("## Other pages (not one of the five types: see `brain check`)\n\n- [[stray]]\n", self.text())
+        self.assertIn("## Other pages (not one of the memory page types: see `brain check`)\n\n- [[stray]]\n", self.text())
         self.assertEqual(self.check()["not_in_index"], [])
 
     def test_an_index_with_no_place_marked_is_not_touched(self):

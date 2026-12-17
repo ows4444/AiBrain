@@ -14,7 +14,7 @@ with the pages and their links and writes it to `motor/graph/`.
 ---
 title: Canonical name
 summary: One sentence on what the page holds, at most 200 characters
-type: episode | concept | entity | insight | decision
+type: episode | concept | entity | insight | decision | procedure
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
 aliases: [other names]
@@ -22,7 +22,7 @@ tags: [zero to three, from the Tags section of the brain's CLAUDE.md]
 ---
 ```
 
-The rules for `status` (concepts and decisions) live in the brain's
+The rules for `status` (concepts, procedures and decisions) live in the brain's
 `CLAUDE.md` > Page contracts. Every field below is defined once, in
 `engine/lib/vault_model.py` (`FIELDS`, which `vaultlib` re-exports): which pages may carry it, its allowed
 values, and whether `brain export` drops it as private. A test keeps this
@@ -33,12 +33,12 @@ table in step with that registry. Lists may be inline, `[a, b]`, or one
 |---|---|---|---|---|
 | `title` | all, required | text | yes | Canonical name; capitals live here, not in the file name |
 | `summary` | all, required once the page has text | one sentence, at most 200 characters | yes | What the page holds, so a reader of `brain recall` or `brain search` can tell whether to open it. Written by whoever wrote the page, from what it says; never derived from headings |
-| `type` | all, required | episode, concept, entity, insight, decision | yes | Page type |
+| `type` | all, required | episode, concept, entity, insight, decision, procedure | yes | Page type |
 | `created`, `updated` | all, required | YYYY-MM-DD | yes | Dates |
 | `aliases` | all | list | yes | Other names the page resolves by |
 | `answers` | all | up to five short questions (at most 120 characters each), one `  - item` per line | no | The questions this page answers, in the words the owner would ask them in before knowing the page's terms. Search reads them as a field of its own (`weight_answers`), so a question that shares no word with the title can still find the page. Written with the page, by `/ingest` and `/sleep`; not a second summary |
 | `tags` | all | up to three, from the vocabulary | no | |
-| `status` | concept, decision | concept: emerging, established; decision: open, decided, reviewed | no | See Page contracts |
+| `status` | concept, decision, procedure | concept and procedure: emerging, established; decision: open, decided, reviewed | no | See Page contracts |
 | `input` | episode | path | no | Its path in `senses/`; this marks the input encoded |
 | `url`, `author`, `published` | any | text | yes | Where the content came from; episodes sharing a `url` (or `input`) are one source for the concept bar, and episodes by one `author`, or on one site, are one independent origin for a page's confidence |
 | `consolidated` | episode, decision | YYYY-MM-DD | no | Set by sleep once replayed |

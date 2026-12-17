@@ -8,9 +8,9 @@ Guide the owner through a first run, one step at a time, waiting for them
 between steps:
 
 1. Run the setup check from `health` and fix anything mechanical.
-2. If `OWNER.md` is not filled in, ask the owner to type
-   `/owner` (it runs only when typed; you cannot start it) and continue once
-   the interview is done.
+2. If `OWNER.md` is not filled in, run the `owner` interview now and
+   continue once it is done. Then `/setup`, if `brain setup` says it is not
+   done yet.
 3. Ask for two or three related pieces of input (articles, notes, a video
    link) and save them to `senses/`. Suggest the Obsidian Web Clipper, saving
    into `senses/`, for later.

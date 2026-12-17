@@ -119,15 +119,22 @@ class RehearsalOrder(TempBrain):
         self.write("cortex/concepts/old.md", concept(created=ago(5), updated=ago(0)))
         self.assertEqual([p.stem for p in self.brain().due_for_rehearsal()], ["old"])
 
-    def test_salience_then_misses_then_overdue(self):
-        for name in ("calm", "missed", "salient"):
+    def test_kept_missing_then_salience_then_misses_then_overdue(self):
+        for name in ("calm", "missed", "salient", "slipping"):
             self.write(f"cortex/concepts/{name}.md", concept(created=ago(100), salience="3" if name == "salient" else "1"))
-        self.log(*[f"{ago(n)} rehearse missed -> [[missed]]" for n in (30, 20, 10)])
+        self.log(*[f"{ago(n)} rehearse missed -> [[missed]]" for n in (30, 20, 10)],  # three of three: kept missing
+                 f"{ago(40)} rehearse missed -> [[slipping]]", f"{ago(30)} recall rehearse -> [[slipping]]",
+                 f"{ago(20)} recall rehearse -> [[slipping]]")                       # one of three: not yet
         v = self.brain()
-        self.assertEqual([p.stem for p in v.due_for_rehearsal()], ["salient", "missed", "calm"])
+        self.assertEqual([p.stem for p in v.due_for_rehearsal()], ["missed", "salient", "calm", "slipping"])  # never rehearsed sits at 0.5 risk
+        self.assertEqual([(p.stem, m, n) for p, m, n in v.missed_often()], [("missed", 3, 3)])
         self.assertEqual(v.miss_risk(v.resolve("missed")), (0.8, 3))
         r = run_brain(self.root, "introspect", "--due")
         self.assertIn("misses 80% of 3", r.stdout)
+        self.assertIn("\nkept missing, due or not (missed in 50% or more of 3+ rehearsals): 1\n"
+                      "  cortex/concepts/missed.md  missed 3 of 3\n", r.stdout)
+        self.assertEqual(vaultlib.Vault(self.root, today=TODAY, tuning={"at_risk_share": 0.3}).missed_often()[1][0].stem,
+                         "slipping")  # a third missed counts once the share is lower
 
 
 class PredictionError(TempBrain):
@@ -389,7 +396,8 @@ class Structure(TempBrain):
         self.assertEqual(list(u["thresholds"]), list(vaultlib.THRESHOLDS))
         self.assertEqual(u["thresholds"]["dormant_days"], {
             "value": 180, "default": 180, "low": 1, "high": 3650,
-            "what": "days unlinked, unrecalled and unedited before a page is proposed for dormant/", "by": None})
+            "what": "days unrecalled and unedited, with no page in use linking it, before a page is proposed for "
+                    "dormant/", "by": None})
         text = run_brain(self.root, "introspect", "--usage").stdout
         self.assertIn("\n  rehearsal_days = 1, 3, 7, 14, 30, 60, 120  (1 to 3650): days until the next rehearsal", text)
 

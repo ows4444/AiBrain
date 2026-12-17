@@ -35,6 +35,14 @@ what turns a focused assistant back into a general chat window.
   These links keep those pages from fading and put them first in
   rehearsal; `brain check` checks them like any other link.
 
+## Plan
+
+The steps, in the order of work: `- [ ] what ^id`, the id one word that no
+other step here has. Only the owner, or a check written under a step, closes
+it; an agent's word never does.
+
+- [ ] First step ^first
+
 ## Current state
 
 Updated as the project moves. Done, in progress, blocked. At most four active

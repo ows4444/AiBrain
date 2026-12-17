@@ -5,9 +5,15 @@ The reminders, which were here too, are vault_reminders.
 """
 import datetime
 import os
+import re
+
+from vault_model import plan_in, plan_problems
 
 # What vaultlib hands on to the commands. The rest is for the parts, which import it from here.
 __all__ = ["PurposeMixin"]
+
+# The `focus` log line that closed a step: `focus step done <project> ^<id> -> by owner` (or `by check: ...`).
+STEP_CLOSED = re.compile(r"^step done (\S+) \^([a-z0-9][a-z0-9-]*)(?:\s|$)")
 
 
 class PurposeMixin:
@@ -98,9 +104,58 @@ class PurposeMixin:
                         and recent == 0})
         return out
 
+    def plans(self):
+        """{project page: {start, steps}} for each project page with a `## Plan` (vault_model.plan_in)."""
+        out = {}
+        for proj in self.of_type("project"):
+            start, steps = plan_in(proj.text)
+            if steps or start:
+                out[proj] = {"start": start, "steps": steps}
+        return out
+
+    def steps_closed(self):
+        """{(project, id): day} of the last `focus step done` line for each step the log says was closed."""
+        out = {}
+        for e in self.events:
+            closed = STEP_CLOSED.match(e.what) if e.op == "focus" and e.day else None
+            if closed:
+                out[(closed.group(1), closed.group(2))] = e.day
+        return out
+
+    def plan_report(self):
+        """Each plan of a project that is not done: its steps, the next open one, and how long since one closed.
+
+        [{project, page, start, steps, open, done, next, last_closed, since, days, stalled}]. A step's day
+        is its `focus step done` log line's; one ticked by hand has none, and the page's `updated:`
+        stands for it. `since` is the last step closed, else the plan's start (its heading's date, else
+        the project's `created:`); `days` counts from it. A plan with an open step and `stall_days`
+        or more of them has stalled. Stalled plans come first, the quietest first; then the rest.
+        """
+        closed, out = self.steps_closed(), []
+        live = [(proj, plan) for proj, plan in self.plans().items()
+                if proj.fields.get("status", "active") != "done" and plan["steps"]]
+        for proj, plan in live:
+            steps = plan["steps"]
+            days_closed = [closed.get((proj.stem, s["id"])) or proj.updated for s in steps if s["done"]]
+            last = max((d for d in days_closed if d), default=None)
+            since = last or plan["start"] or proj.came or self.today
+            open_steps = [s for s in steps if not s["done"]]
+            days = (self.today - since).days
+            out.append({"project": proj.stem, "page": proj.rel, "start": plan["start"], "steps": steps,
+                        "open": len(open_steps), "done": len(steps) - len(open_steps),
+                        "next": open_steps[0] if open_steps else None, "last_closed": last, "since": since,
+                        "days": days, "stalled": bool(open_steps) and days >= self.tuning.stall_days})
+        return sorted(out, key=lambda p: (not p["stalled"], -p["days"] if p["stalled"] else 0, p["project"]))
+
+    def step_problems(self):
+        """`<page>: <problem>` for each plan step that cannot be named: no id, or an id another step has too."""
+        return [f"{proj.rel}: {problem}" for proj, plan in sorted(self.plans().items(), key=lambda kv: kv[0].rel)
+                for problem in plan_problems(plan["steps"])]
+
     def project_report(self):
-        """Each project with its goal, the pages it uses and the decisions that name it."""
-        out = []
+        """Each project with its goal, the pages it uses, the decisions that name it, its plan's steps, and how
+        many days its plan has stalled (None when it has not: plan_report)."""
+        out, stalled = [], {p["project"]: p["days"] for p in self.plan_report() if p["stalled"]}
         for proj in self.of_type("project"):
             decisions = sorted((a for a in self.in_links[proj] if a.type == "decision"), key=lambda p: p.rel)
             feedback = os.path.join(os.path.dirname(proj.path), "feedback")
@@ -110,7 +165,9 @@ class PurposeMixin:
                         "decisions": [{"page": d.rel, "status": d.fields.get("status"),
                                        "outcome": d.fields.get("outcome")} for d in decisions],
                         "feedback": sorted(f for f in os.listdir(feedback) if not f.startswith("."))
-                        if os.path.isdir(feedback) else []})
+                        if os.path.isdir(feedback) else [],
+                        "steps": [dict(s, checks=[list(c) for c in s["checks"]]) for s in plan_in(proj.text)[1]],
+                        "stalled": stalled.get(proj.stem)})
         return out
 
     def goal_link_problems(self):

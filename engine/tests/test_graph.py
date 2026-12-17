@@ -99,11 +99,16 @@ class Signals(TempBrain):
         self.write("cortex/episodes/idea.md", page("episode", "On [[c2]].", origin="generated", **DECIDED))
         self.write("cortex/episodes/queued.md", page("episode", "On [[c3]].", **DECIDED))
         self.write("cortex/episodes/slept.md", page("episode", "On [[c4]].", consolidated="2026-02-01", **DECIDED))
+        # Slept, and its one idea is held for a second source, as sleep leaves it on purpose: waiting, not orphaned.
+        self.write("cortex/episodes/held.md", page("episode", "## Candidates\n\n- Session capture - one source\n",
+                                                   consolidated="2026-02-01", **DECIDED))
         v = self.brain()
         self.assertEqual([p.stem for p in v.orphans()], ["slept"])  # sleep should have linked it back
         self.assertEqual(len(v.linked_to()), 11)
         r = json.loads(run_brain(self.root, "introspect", "--json", check=True).stdout)
-        self.assertEqual(r["orphan_rate"], 9.1)  # 1 of 11, not 4 of 14
+        self.assertEqual(r["orphan_rate"], 9.1)  # 1 of 11, not 5 of 15
+        self.write("cortex/concepts/session-capture.md", page("concept", "One idea.", **dict(VALID, title="Session capture")))
+        self.assertIn("held", [p.stem for p in self.brain().orphans()])  # its idea has a page now, which should link it
 
     def test_stubs_are_knowledge_pages_only(self):
         self.write("cortex/decisions/d.md", page("decision", "Which host?", status="open", **DECIDED))

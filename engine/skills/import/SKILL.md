@@ -18,6 +18,11 @@ them.
 An import copies and never rewrites: one input a note, byte for byte, nothing
 overwritten. It encodes nothing itself.
 
+## Reads
+
+- what `brain import --dry-run` and `brain check --guard` print
+- **Not** the notes themselves: `/ingest` reads them, a batch at a time
+
 ## Workflow
 
 1. **Pick the importer** by where the notes are. `obsidian`: a vault's

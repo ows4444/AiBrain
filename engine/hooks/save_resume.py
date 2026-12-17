@@ -15,7 +15,6 @@ in the error log (`brain errors`) and ends with exit 0.
 The active project is the live one (status not `done`) named by the newest
 log line that names any; failing that, the one whose page changed last.
 """
-import datetime
 import json
 import os
 import subprocess
@@ -26,7 +25,7 @@ from shared import transcript_tail
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 import errlog  # noqa: E402
 from files import write_whole  # noqa: E402
-from vaultlib import Vault, as_written, find_brain, is_brain  # noqa: E402
+from vaultlib import Vault, as_written, clock, find_brain, is_brain  # noqa: E402
 
 NOTE = "resume.md"
 SHOW = 8             # plan lines and log lines listed
@@ -128,7 +127,7 @@ def note(root, transcript=None, trigger="manual"):
     lines = [as_written(e) for e in vault.events]  # the log, in the order things happened
     proj = active_project(vault, lines)
     folder = os.path.dirname(proj.path) if proj else None
-    out = [f"# Where the work stood ({datetime.datetime.now():%Y-%m-%d %H:%M}, {trigger})", "",
+    out = [f"# Where the work stood ({clock():%Y-%m-%d %H:%M}, {trigger})", "",
            "Written by the engine before a compaction or on `brain resume`. Read it, then carry on;",
            "it is overwritten each time and is not a memory page.", ""]
     if proj:

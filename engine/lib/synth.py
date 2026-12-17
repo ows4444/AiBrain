@@ -19,7 +19,7 @@ import shutil
 
 import index
 from refusal import Refused
-from vaultlib import TYPE_FOLDERS
+from vaultlib import TYPE_FOLDERS, clock_day
 
 ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORDS = ("memory recall graph signal pattern evidence source habit focus review schedule interval practice "
@@ -142,7 +142,7 @@ def build(out, pages=200, seed=1, days=365, today=None):
     One generator is drawn from in that order, so the three parts are made in it and never apart.
     """
     rng = random.Random(seed)
-    today = today or datetime.date.today()
+    today = today or clock_day()
     start = today - datetime.timedelta(days=days)
     on = lambda d: (start + datetime.timedelta(days=d)).isoformat()  # noqa: E731
     shutil.copytree(os.path.join(ENGINE, "templates", "brain"), out)

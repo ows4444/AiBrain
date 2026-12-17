@@ -124,7 +124,7 @@ class FromASubfolder(TempBrain):
         self.assertEqual(self.hook("protect_log.py", {"tool_name": "Edit", "tool_input": {
             "file_path": os.path.join(self.root, "hippocampus", "log.md")}}, start=outside).returncode, 0)
         for name in ("protect_senses.py", "protect_expected.py", "validate_page.py", "scan_secrets.py", "wake_up.py",
-                     "save_resume.py"):
+                     "save_resume.py", "capture_session.py"):
             self.assertEqual(self.hook(name, edit, start=outside).returncode, 0, name)
 
 
@@ -494,6 +494,20 @@ class TheLibraryKeepsItsOwnCopies(TempBrain):
         self.assertEqual((shared.MEMORY_DIRS, shared.PROJECTS_DIR, shared.CHARACTER_FILE),
                          (vaultlib.MEMORY_DIRS, vaultlib.PROJECTS_DIR, vaultlib.CHARACTER_FILE))
 
+    def test_the_clock(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for day in ("", "2026-10-03", "2031-02-28"):
+                os.environ[shared.CLOCK_ENV] = day
+                self.assertEqual(shared.clock_day(), vaultlib.clock_day(), day)
+            for wrong in ("2026-02-30", "soon"):
+                os.environ[shared.CLOCK_ENV] = wrong
+                with self.assertRaises(ValueError) as walls:
+                    shared.clock_day()
+                with self.assertRaises(ValueError) as library:
+                    vaultlib.clock_day()
+                self.assertEqual(str(walls.exception), str(library.exception))
+        self.assertEqual(shared.CLOCK_ENV, vaultlib.CLOCK_ENV)
+
     def test_the_case_of_a_path(self):
         # macOS takes Cortex/ for cortex/; elsewhere a path is compared as the system's normcase leaves it.
         for platform, folded in (("darwin", str.lower), ("linux", os.path.normcase)):
@@ -511,6 +525,13 @@ class TheLibraryKeepsItsOwnCopies(TempBrain):
             self.assertEqual(shared.expected_of(text), link_check.expected_of(text), text)
         self.assertEqual((shared.status_of(page("decision", body, status="decided")), shared.status_of(body)), ("decided", None))
         self.assertEqual(shared.expected_of(page("decision", body)), "- [hypothesis] it works on two lines")
+
+    def test_what_counts_as_saying_not_covered(self):
+        # The Stop hook judges an answer as `brain eval --answers` scores one: the same phrases, held in two copies.
+        import check_recall
+        import eval as eval_script
+        self.assertEqual(check_recall.NOT_COVERED.pattern, eval_script.NOT_COVERED.pattern)
+        self.assertEqual(check_recall.NOT_COVERED.flags, eval_script.NOT_COVERED.flags)
 
     def test_where_a_credential_is_looked_for(self):
         # The wall that reports one as it is written watches every folder `brain check --guard` scans:
@@ -592,10 +613,10 @@ class BrainTestRunsOnlyTheEngine(unittest.TestCase):
 class InitialState(unittest.TestCase):
     """The brain this engine ships with is the template: what `install.sh --new` copies is what a clone holds."""
 
-    STATE = ("OWNER.md", os.path.join("hippocampus", "index.md"), os.path.join("hippocampus", "log.md"),
+    STATE = ("OWNER.md", "CHARACTER.md", os.path.join("hippocampus", "index.md"), os.path.join("hippocampus", "log.md"),
              os.path.join("hippocampus", "metrics.md"), os.path.join("hippocampus", "fingerprints.md"),
              os.path.join("hippocampus", "intentions.md"), os.path.join("hippocampus", "tuning.md"),
-             os.path.join("hippocampus", "policy.md"))
+             os.path.join("hippocampus", "policy.md"), os.path.join("hippocampus", "keep-out.md"))
 
     def template_files(self):
         for dirpath, _, files in os.walk(TEMPLATE):

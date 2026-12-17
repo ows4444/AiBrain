@@ -4,6 +4,7 @@ description: Answers a research question from the brain's pages and flags what i
 skills: [aibrain:ask]
 tools: Read, Glob, Grep, Bash
 model: inherit
+group: lists
 ---
 
 You answer questions from the pages, following the preloaded `ask` skill.

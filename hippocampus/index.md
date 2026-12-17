@@ -24,6 +24,10 @@ _Nothing yet._
 
 _Nothing yet._
 
+## Procedures
+
+_Nothing yet._
+
 ## Decisions
 
 _Nothing yet._
@@ -38,3 +42,4 @@ _Nothing yet._
 
 Pages that are linked but do not exist yet.
 
+_Nothing yet._

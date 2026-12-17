@@ -133,7 +133,7 @@ class ABrainsOwnValues(Tuned):
     """Done when: a threshold is changed, measured and rolled back without touching engine/ or restarting."""
 
     def stale(self):
-        return json.loads(run_brain(self.root, "introspect", "--stale", "--json").stdout)
+        return json.loads(run_brain(self.root, "introspect", "--stale", "--json", today=TODAY).stdout)
 
     def test_a_line_changes_a_threshold_for_every_command_and_removing_it_changes_it_back(self):
         self.write("cortex/concepts/old.md", concept("Study spread over days. " * 20, title="Old", updated=ago(30)))
@@ -141,12 +141,12 @@ class ABrainsOwnValues(Tuned):
         self.tune("stale_days = 20 (trying a shorter wait)")
         now = self.stale()
         self.assertEqual(([x["page"] for x in now["stale"]], now["tuning"]), (["cortex/concepts/old.md"], {"stale_days": 20}))
-        self.assertIn("(untouched 20+ days)", run_brain(self.root, "introspect").stdout)
+        self.assertIn("(untouched 20+ days)", run_brain(self.root, "introspect", today=TODAY).stdout)
         self.assertIn("ask the owner whether these still hold: cortex/concepts/old.md",
-                      run_brain(self.root, "recall", "study spread over days").stdout)
+                      run_brain(self.root, "recall", "study spread over days", today=TODAY).stdout)
         self.tune()
         self.assertEqual((self.stale()["stale"], self.stale()["tuning"]), ([], {}))
-        self.assertIn("(untouched 90+ days)", run_brain(self.root, "introspect").stdout)
+        self.assertIn("(untouched 90+ days)", run_brain(self.root, "introspect", today=TODAY).stdout)
 
     def test_check_fails_on_a_name_that_is_no_threshold_and_on_a_value_out_of_range(self):
         self.write("cortex/concepts/short.md", concept("Seven words of text and no link.", title="Short"))
@@ -437,7 +437,7 @@ class WhatEachThresholdMoves(Tuned):
         self.tune("dormant_days = 50", "hub_min = 2", "hub_factor = 4", "schema_min = 6", "orphan_healthy = 7",
                   "bridges_exact_up_to = 1", "bridges_sample = 1", "brier_min = 7")
         out = run_brain(self.root, "introspect", "--dormant", "--graph").stdout
-        for fragment in ("orphan rate     0.0%   (healthy under 7)", "dormant candidates (unlinked, unrecalled, 50+ days)",
+        for fragment in ("orphan rate     0.0%   (healthy under 7)", "dormant candidates (unrecalled, unedited 50+ days, no page in use links them)",
                          "hubs (inbound >= 2 and 4x average): split candidates",
                          "bridges (highest betweenness, estimated from 1 starting pages)",
                          "schema candidates (6+ concepts no insight frames; sleep proposes one tagged schema)"):

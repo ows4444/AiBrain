@@ -15,7 +15,9 @@ describe the brain rather than the content (those marked private in
 A page that holds what looks like a credential stops the export: nothing is
 written, and the file, the kind and the line are named, never the value.
 Personal data (an email address, a phone number) in what was exported is
-listed the same way; whether it may leave is the owner's call.
+listed the same way; whether it may leave is the owner's call. A page that
+holds a phrase from the owner's keep-out page (hippocampus/keep-out.md) stops
+the export too, named by file, line and the phrase's number, never its words.
 Writes only under --out; never modifies the brain.
 """
 import os
@@ -23,7 +25,7 @@ import re
 
 from refusal import Refused
 from secret_scan import scan_text
-from vaultlib import LINK, PRIVATE_FIELDS, Vault
+from vaultlib import LINK, PRIVATE_FIELDS, Vault, keep_out_hits, keep_out_of
 
 FIELD = re.compile(r"^([\w-]+):")
 
@@ -91,6 +93,11 @@ def run(root, args):
     if secrets:
         raise Refused("not exported: possible credential in " + ", ".join(secrets)
                       + ". Remove it at the source and rotate it; nothing was written.")
+    rules = keep_out_of(vault.root)
+    kept = [f"{page.rel}:{line}: keep-out phrase {number}" for page in chosen for number, line in keep_out_hits(rules, page.text)]
+    if kept:
+        raise Refused("not exported: " + ", ".join(kept) + " (hippocampus/keep-out.md). Rewrite the page by role, or "
+                      "take the words out; nothing was written.")
     if leaked and not args.keep_titles:
         raise Refused("not exported: these pages are not in the export, and their titles would leave as plain text: "
                       + ", ".join(sorted(p.title for p in leaked))

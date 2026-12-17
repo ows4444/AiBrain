@@ -17,6 +17,11 @@ purpose, of pages chosen one by one, after someone looked.
 Nothing leaves that was not chosen and checked. Never "everything", and
 never a credential.
 
+## Reads
+
+- what the `gatekeeper` agent and `brain export` report on the pages chosen
+- **Not** the chosen pages in this session before the gatekeeper has read them: its clean reading is the check
+
 ## Workflow
 
 1. **Choose.** The pages the owner named, or `published`. Asked for the
@@ -31,7 +36,8 @@ never a credential.
 3. **Export.** `brain export <page> ...` or `brain export --published`
    writes clean copies to `motor/export/`: brain-only frontmatter dropped,
    links to pages outside the export made plain text. It refuses, writing
-   nothing, when a chosen page holds what looks like a credential, and it
+   nothing, when a chosen page holds what looks like a credential or a phrase
+   from `hippocampus/keep-out.md` (named by its number, never its words), and it
    stops on the titles of unexported pages that would leave as plain text:
    list them, and pass `--keep-titles` only on the owner's word. It lists
    personal data in what was exported: put each to the owner.
@@ -42,6 +48,6 @@ never a credential.
 
 ```
 Exported: <n> pages -> motor/export/
-Refused: <none | file, kind and line of a credential: remove and rotate it>
+Refused: <none | file, kind and line of a credential: remove and rotate it; file, line and number of a keep-out phrase: rewrite by role>
 Review: <personal data and private material the owner decides on, or none>
 ```

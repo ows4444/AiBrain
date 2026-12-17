@@ -15,6 +15,7 @@ from vault_policy import ACTIONS, CHANGES, FINAL, OUTSIDE, READS, decide  # noqa
 
 DATES = dict(created="2026-01-01", updated="2026-01-01")
 CHANGING = sorted(name for name, action in ACTIONS.items() if action.tier == CHANGES)
+HOOKED = ("session",)  # changing actions a hook runs, on what it hands them: no fixed command
 PAGE = "hippocampus/policy.md"
 
 
@@ -25,11 +26,13 @@ class Registry(unittest.TestCase):
                 self.assertIn(action.tier, (READS, CHANGES, OUTSIDE, FINAL))
                 self.assertTrue(action.what and not action.what.endswith("."))
                 self.assertRegex(name, r"^[a-z]+$")
-                if action.tier in (READS, CHANGES):
+                if name in HOOKED:
+                    self.assertEqual((action.tier, action.command), (CHANGES, None))  # its hook runs it, on its session
+                elif action.tier in (READS, CHANGES):
                     self.assertIn(action.command[0], commands.COMMANDS)  # a `brain` command, called as any is
                 else:
                     self.assertIsNone(action.command)  # nothing to call: it is here to be refused for its reason
-        self.assertEqual(CHANGING, ["fingerprint", "graph", "index", "snapshot", "work"])
+        self.assertEqual(CHANGING, ["fingerprint", "graph", "index", "session", "snapshot", "work"])
 
     def test_the_one_place_that_says_whether_an_action_may_run(self):
         for name, action in ACTIONS.items():
@@ -93,7 +96,7 @@ class ThePage(Page):
         self.assertEqual(vaultlib.schema_problems(text, rel=vaultlib.POLICY_PATH), [])
         self.assertEqual(vaultlib.schema_problems(text, stem="policy", rel="cortex/concepts/policy.md"), [
             f"type 'policy' belongs only to {PAGE}; a memory page here is one of episode, concept, entity, "
-            "insight, decision"])
+            "insight, decision, procedure"])
         self.assertEqual(vaultlib.policy_of(self.root), frozenset())  # a brain without the page allows none
 
     def test_check_fails_on_a_line_no_policy_can_hold_and_what_could_be_read_is_in_force(self):
@@ -188,13 +191,29 @@ class Act(Page):
             r = run_brain(self.root, "act", *extra)
             self.assertEqual((r.returncode, r.stdout), (2, ""), extra)
 
+    def test_the_session_action_is_off_until_a_line_allows_it_and_runs_only_from_its_hook(self):
+        self.assertEqual(decide("session", vault_policy.policy_of(self.root))[0], False)  # a new brain: off
+        r = run_brain(self.root, "act", "session")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("brain act: session was not run: it changes the brain", r.stderr)
+        self.policy("session (save what I type in each session; since 2026-12-17)")
+        self.assertEqual(decide("session", vault_policy.policy_of(self.root)), (True, f"{PAGE} allows it"))
+        r = run_brain(self.root, "act", "session")  # allowed, and still not run from here: its hook runs it
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("brain act: session was not run: it runs from its hook, on what that hands it", r.stderr)
+        self.assertEqual(json.loads(run_brain(self.root, "check", "--json").stdout)["schema"], [])  # the line is good
+        problems = vaultlib.intention_problems("## Open\n\n- save it when 2026-10-01 do `session`\n")
+        self.assertEqual(len(problems), 1)
+        self.assertIn("`session` is no action that can be done with nobody there", problems[0])  # a reminder cannot
+
     def test_the_listing_says_what_each_is_and_whether_it_may_run_now(self):
         self.policy("snapshot (a line of numbers a day)")
         found = commands.call("act", [], root=self.root)
         self.assertEqual((found["policy"], found["allowed"], [a["action"] for a in found["actions"]]),
                          (PAGE, ["snapshot"], list(ACTIONS)))
         self.assertEqual({a["action"]: a["may"] for a in found["actions"] if a["tier"] == CHANGES},
-                         {"index": False, "fingerprint": False, "snapshot": True, "graph": False, "work": False})
+                         {"index": False, "fingerprint": False, "snapshot": True, "graph": False, "work": False,
+                          "session": False})
         text = run_brain(self.root, "act").stdout.splitlines()
         self.assertEqual(text[0], "actions, and whether each may run with nobody there:")
         self.assertIn("  runs         check        reads    broken links, schema problems, index drift, edited inputs", text)
@@ -210,6 +229,94 @@ class Act(Page):
         self.assertRegex(act.logged(self.root, "graph", f"wrote it with {key}"), r" act graph -> done$")
         self.assertRegex(act.logged(self.root, "snapshot", ""), r" act snapshot -> done$")
         self.assertEqual([e.what for e in vaultlib.read_events(self.root)], ["index", "graph", "snapshot"])
+
+
+class OwnerCommands(Page):
+    """S5.2: the owner's own commands for policy.md and keep-out.md, typed with `!`; a session that runs one is refused."""
+
+    def run_it(self, *args):
+        return run_brain(self.root, *args)
+
+    def text(self, rel):
+        with open(os.path.join(self.root, rel), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_allow_and_disallow_write_one_line_of_the_policy(self):
+        r = self.run_it("allow", "session", "--why", "keep my sessions")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("session: allowed (hippocampus/policy.md)", r.stdout)
+        self.assertIn("- session (keep my sessions; since ", self.text(PAGE))  # a brain with none: from the template
+        self.assertEqual(vault_policy.policy_of(self.root), frozenset({"session"}))
+        self.assertEqual(json.loads(run_brain(self.root, "check", "--json").stdout)["schema"], [])
+        self.run_it("allow", "index")
+        self.assertEqual(vault_policy.policy_of(self.root), frozenset({"session", "index"}))
+        for args, why in ((["allow", "session"], "session is allowed already"),
+                          (["allow", "check"], "the policy does not decide check: it only reads"),
+                          (["allow", "forget"], "the policy does not decide forget: it cannot be undone"),
+                          (["allow", "fetch"], "the policy does not decide fetch: it reaches outside the brain"),
+                          (["allow", "sesion"], "'sesion' is not an action (closest: session)"),
+                          (["disallow", "work"], "work is not allowed now")):
+            r = self.run_it(*args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn(why, r.stderr, args)
+        dry = self.run_it("disallow", "session", "--dry-run")
+        self.assertIn("a dry run: nothing written", dry.stdout)
+        self.assertIn("session", vault_policy.policy_of(self.root))
+        self.run_it("disallow", "session")
+        self.assertEqual(vault_policy.policy_of(self.root), frozenset({"index"}))
+        self.assertIn("- index (allowed by the owner; since ", self.text(PAGE))
+        logged = [e.what for e in vaultlib.read_events(self.root)]
+        self.assertEqual(logged, ["policy allow session", "policy allow index", "policy disallow session"])
+        self.write(PAGE, page("policy", "\n# Policy\n\nWritten by hand, with no heading yet.\n", title="Policy"))
+        self.run_it("allow", "graph")  # the heading is added, with the line under it
+        self.assertEqual(vault_policy.policy_of(self.root), frozenset({"graph"}))
+        self.assertIn("Written by hand, with no heading yet.\n\n## Allowed\n\n- graph (", self.text(PAGE))
+
+    def test_keep_out_adds_and_removes_a_phrase_and_never_repeats_it(self):
+        r = self.run_it("keep-out", "add", "Project", "Nightjar")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("Nightjar", r.stdout)
+        self.assertIn("keep-out: phrase 1 added", r.stdout)
+        self.run_it("keep-out", "add", "Dana Reyes")
+        self.assertEqual([p for _, p in vaultlib.read_keep_out(self.text("hippocampus/keep-out.md"))[0]],
+                         ["Project Nightjar", "Dana Reyes"])
+        for args, why in ((["keep-out", "add", "project  NIGHTJAR"], "that phrase is there already, as phrase 1"),
+                          (["keep-out", "add", "ab"], "a phrase is at least 3 characters"),
+                          (["keep-out", "remove", "Nobody"], "that phrase is not on the page")):
+            r = self.run_it(*args)
+            self.assertEqual(r.returncode, 1, args)
+            self.assertIn(why, r.stderr, args)
+        r = self.run_it("keep-out", "remove", "project nightjar")
+        self.assertIn("keep-out: phrase 1 removed", r.stdout)
+        self.assertEqual([p for _, p in vaultlib.read_keep_out(self.text("hippocampus/keep-out.md"))[0]], ["Dana Reyes"])
+        log = self.text(vaultlib.LOG_PATH)
+        self.assertNotIn("Nightjar", log)
+        self.assertNotIn("Dana", log)
+        self.assertIn("owner keep-out remove phrase 1", log)
+        self.run_it("keep-out", "add", "A new one", "--dry-run")
+        self.assertNotIn("A new one", self.text("hippocampus/keep-out.md"))
+
+    def test_a_session_that_runs_one_is_refused_by_the_wall(self):
+        for command in ("brain allow session", "python3 engine/bin/brain keep-out add Nightjar",
+                        "cd prefrontal && brain disallow work", "(brain allow index)", "BRAIN_ROOT=. brain allow work",
+                        "env brain allow work", "x=$(brain allow graph)", "true | brain keep-out add Dana",
+                        'bash -c "brain allow session"', "eval 'brain disallow work'",
+                        "cat > f <<EOF\nprose\nEOF\nbrain allow session"):  # after a heredoc, a command again
+            r = self.run_hook("protect_policy.py", {"tool_name": "Bash", "tool_input": {"command": command}})
+            self.assertEqual(r.returncode, 2, command)
+            self.assertIn("let them type it themselves with `!` in the prompt", r.stderr, command)
+        for command in ("echo brain allowance", "brain allowed", "brain act", "grep allow hippocampus/log.md",
+                        'git commit -m "S5.2: `brain allow ACTION` writes one line"',  # what a command says, not runs
+                        "grep -n 'brain allow' tests/x.py", "echo 'type: ! brain allow session'",
+                        "cat > notes.md <<EOF\nbrain allow session\nbrain keep-out add X\nEOF",
+                        "cat > notes.md <<'EOF'\n  brain disallow work\nEOF\necho done"):
+            r = self.run_hook("protect_policy.py", {"tool_name": "Bash", "tool_input": {"command": command}})
+            self.assertEqual(r.returncode, 0, command)
+        r = subprocess.run([sys.executable, os.path.join(HOOKS, "gate.py"), "pre"], text=True, capture_output=True,
+                           input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "brain allow session"}}),
+                           env=dict(os.environ, CLAUDE_PROJECT_DIR=self.root))
+        self.assertEqual(r.returncode, 2)  # the gate runs the same wall
+        self.assertIn("never run it for them", r.stderr)
 
 
 class Wall(Page):

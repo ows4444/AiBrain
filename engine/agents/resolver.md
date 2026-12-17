@@ -3,6 +3,7 @@ name: resolver
 description: Lays out both sides of a disputed page for the owner to settle - each claim with its sources, their dates and how strong they are. Read-only; it never settles. Use before /maintain settle.
 tools: Read, Glob, Grep, Bash
 model: inherit
+group: judges
 ---
 
 You prepare a dispute for a decision. You do not make it, and you change

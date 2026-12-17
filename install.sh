@@ -65,20 +65,77 @@ if [ -n "$new_dir" ]; then
 fi
 
 # 3. The Claude Code plugin: this repo is its own marketplace (.claude-plugin/).
+# What Claude Code has registered is read from its --json lists, never from the text it shows.
+# Where the 'aibrain' marketplace is registered from: a folder (resolved), a repo or URL, "" when it is
+# not registered, "?" when the list cannot be read.
+marketplace_source() {
+    claude plugin marketplace list --json 2>/dev/null | python3 -c '
+import json, os, sys
+try:
+    entries = json.load(sys.stdin)
+except ValueError:
+    sys.exit(print("?"))
+for m in entries:
+    if m.get("name") == "aibrain":
+        path = m.get("path")
+        print(os.path.realpath(path) if path else m.get("repo") or m.get("url") or "?")
+'
+}
+# Whether aibrain@aibrain loads: "loaded" (some install of it loads), "failed: <error>" (it is listed,
+# and no install of it loads), "absent", or "?" when the list cannot be read.
+plugin_state() {
+    claude plugin list --json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    entries = json.load(sys.stdin)
+except ValueError:
+    sys.exit(print("?"))
+mine = [p for p in entries if p.get("id") == "aibrain@aibrain"]
+if not mine:
+    print("absent")
+elif any(not p.get("errors") for p in mine):
+    print("loaded")
+else:
+    print("failed: " + "; ".join(mine[0]["errors"]))
+'
+}
 if [ "$have_claude" = 1 ] && [ "$plugin" = 1 ]; then
-    if claude plugin marketplace list 2>/dev/null | grep -q '❯ aibrain$'; then
-        say "Marketplace 'aibrain' already registered; refreshing"
-        claude plugin marketplace update aibrain >/dev/null || warn "marketplace update failed"
-    else
+    here=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$root")
+    source=$(marketplace_source)
+    if [ "$source" = "?" ]; then
+        die "could not read Claude Code's marketplaces (claude plugin marketplace list --json); update Claude Code, or run with --no-plugin"
+    elif [ -z "$source" ]; then
         say "Registering the aibrain marketplace from $root"
         claude plugin marketplace add "$root" || die "could not add the marketplace"
-    fi
-    if claude plugin list 2>/dev/null | grep -q 'aibrain@aibrain'; then
-        say "Plugin aibrain@aibrain already installed"
+    elif [ "$source" = "$here" ]; then
+        say "Marketplace 'aibrain' already registered from here; refreshing"
+        claude plugin marketplace update aibrain >/dev/null || warn "marketplace update failed"
     else
-        say "Installing plugin aibrain@aibrain"
-        claude plugin install aibrain@aibrain || die "could not install the plugin"
+        # A moved or deleted clone, or another copy: the plugin is to run from this one.
+        case "$source" in
+            /*) [ -e "$source" ] || source="$source, which no longer exists" ;;
+        esac
+        say "Marketplace 'aibrain' is registered from $source; registering it from $root instead"
+        claude plugin marketplace remove aibrain >/dev/null || die "could not remove the old marketplace 'aibrain'"
+        claude plugin marketplace add "$root" || die "could not add the marketplace"
     fi
+    state=$(plugin_state)
+    case "$state" in
+        loaded)
+            say "Plugin aibrain@aibrain already installed" ;;
+        absent)
+            say "Installing plugin aibrain@aibrain"
+            claude plugin install aibrain@aibrain || die "could not install the plugin" ;;
+        failed*)
+            # Listed is not installed: an install that fails to load is removed and made again.
+            say "Plugin aibrain@aibrain is listed but does not load (${state#failed: }); reinstalling"
+            claude plugin uninstall aibrain@aibrain >/dev/null 2>&1 || true
+            claude plugin install aibrain@aibrain || die "could not install the plugin" ;;
+        *)
+            die "could not read Claude Code's plugins (claude plugin list --json); update Claude Code, or run with --no-plugin" ;;
+    esac
+    state=$(plugin_state)
+    [ "$state" = loaded ] || die "plugin aibrain@aibrain does not load ($state); see: claude plugin list"
 fi
 
 # 4. The pre-commit gate: the same checks CI runs.

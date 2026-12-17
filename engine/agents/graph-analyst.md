@@ -4,6 +4,7 @@ description: Analyses the link graph and reports metrics, hubs, bridges and clus
 skills: [aibrain:health]
 tools: Read, Glob, Grep, Bash
 model: haiku
+group: lists
 ---
 
 You analyse the graph and never modify anything.

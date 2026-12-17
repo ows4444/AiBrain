@@ -4,7 +4,7 @@ import json
 import os
 import unittest
 
-from support import DECIDED, TempBrain, VALID, ago, page, run_brain, vaultlib
+from support import DECIDED, ENGINE, TempBrain, VALID, ago, page, run_brain, vaultlib
 
 
 class Memory(TempBrain):
@@ -84,7 +84,8 @@ class Memory(TempBrain):
             "The store holds 9 tables, on one\nwrapped line ([[survey]]).", "",
             "- It runs 71 tools; see the README.", "",
             "Spacing means study spread over time.", "",
-            "In 1885 one man learned 2 lists."])))
+            "In 1885 one man learned 2 lists.", "",
+            "## Open questions", "", "- Is 7 days right for a slow side project?"])))  # a question states nothing
         self.write("cortex/episodes/own.md", page("episode", "It still has 5 open bugs.\n"))
         v = self.brain()
         self.assertEqual([(p.stem, line) for p, line in v.undated_facts()],
@@ -103,6 +104,98 @@ class Memory(TempBrain):
         run = run_brain(self.root, "check")
         self.assertIn("restamp, point or move): 1", run.stdout)
         self.assertEqual(run.returncode, 0, run.stdout)
+
+    def test_an_established_concept_says_where_its_sources_say_it_stops(self):
+        def concept(stem, limits, status="established"):
+            body = "## In one paragraph\n\nStudy spread over days lasts.\n\n"
+            if limits is not None:
+                body += f"## Where it stops\n\n{limits}\n\n"
+            self.write(f"cortex/concepts/{stem}.md", page("concept", body + "## Related\n", status=status))
+
+        concept("empty", "")                                      # the heading, nothing under it: listed
+        concept("fenced", "```\nnot prose\n```")                  # only code under it: as empty
+        concept("stated", "- Only for recall tests, not for skills. [[survey]]")
+        concept("none-stated", "Its sources state no limit.")     # saying so is enough
+        concept("older", None)                                    # from before the template had the heading
+        concept("emerging", "", status="emerging")                # one episode: too early to ask
+        self.assertEqual([p.stem for p in self.brain().unstated_limits()], ["empty", "fenced"])
+        run = run_brain(self.root, "check", "--json")
+        self.assertEqual(json.loads(run.stdout)["unstated_limits"],
+                         ["cortex/concepts/empty.md", "cortex/concepts/fenced.md"])
+        run = run_brain(self.root, "check")
+        self.assertIn("with an empty ## Where it stops (write the limits their sources state, or that they state none): 2",
+                      run.stdout)
+
+    def test_check_lists_a_procedure_that_does_not_show_where_it_came_from(self):
+        # N1.2: each step and pitfall quotes the episode it is from, and the whole rests on two or more sources.
+        dates = dict(created="2026-01-01", updated="2026-01-01")
+        for name, url, salience in (("blog-a", "https://a.example/x", ""), ("blog-a-again", "https://a.example/x", ""),
+                                    ("talk-b", "https://b.example/y", ""), ("marked", "https://c.example/z", "4")):
+            fields = dict(dates, title=name, url=url, **({"salience": salience} if salience else {}))
+            self.write(f"cortex/episodes/{name}.md", page("episode", "A source.\n", **fields))
+        self.write("cortex/concepts/spacing.md", page("concept", "An idea.\n", **VALID))
+
+        def procedure(name, steps, pitfalls=""):
+            body = (f"## When to use it\n\n- Before an exam, not a quote.\n\n## Steps\n\n{steps}\n"  # no step there
+                    + (f"## Pitfalls\n\n{pitfalls}\n" if pitfalls else ""))
+            self.write(f"cortex/procedures/{name}.md", page("procedure", body, title=name, status="emerging",
+                                                            summary=f"How to {name}.", **dates))
+
+        procedure("traced", '1. Plan the week. "plan it on Sunday" [[blog-a]]\n'
+                            '2. Space the sessions.\n   - \u201cthree days apart\u201d [[talk-b]]',
+                  '- Cramming the night before.\n- Skipping a session. "never twice" [[talk-b]]')
+        procedure("one-site", '1. Plan. "plan it" [[blog-a]]\n2. Again. "again" [[blog-a-again]]')  # one source
+        procedure("salient", '1. Plan. "plan it" [[blog-a]]\n2. Mark. "this matters" [[marked]]')
+        procedure("not-an-episode", '1. Plan. "plan it" [[spacing]]\n2. Plan. "plan it" [[blog-a]]\n'
+                                    '3. Mark. "this matters" [[talk-b]]')
+        procedure("empty", "")  # the template, not written yet: nothing to trace
+        found = json.loads(run_brain(self.root, "check", "--json").stdout)
+        self.assertEqual(found["procedures"], [
+            {"page": "cortex/procedures/not-an-episode.md",
+             "problem": 'step 1 quotes no episode (end it with "..." [[episode]])'},
+            {"page": "cortex/procedures/one-site.md",
+             "problem": "rests on 1 source; a procedure needs 2, or one marked salience 4 or more"},
+            {"page": "cortex/procedures/traced.md",
+             "problem": 'pitfall 1 quotes no episode (end it with "..." [[episode]])'}])
+        r = run_brain(self.root, "check")
+        self.assertEqual(r.returncode, 0, r.stdout)  # reported, not failed
+        self.assertIn("procedures that do not show where they came from (a step or pitfall with no quoted episode, or "
+                      "too few sources): 3", r.stdout)
+        self.write("cortex/procedures/fenced.md", page("procedure", "## Steps\n\n```\n1. not a step\n```\n",
+                                                       title="Fenced", status="emerging", summary="F.", **dates))
+        self.assertEqual(len(json.loads(run_brain(self.root, "check", "--json").stdout)["procedures"]), 3)
+
+    def test_a_procedure_is_rehearsed_as_a_concept_is(self):
+        # N1.3: how the owner does a thing is asked as "how do you ...?", on the same spacing.
+        dates = dict(created=ago(40), updated=ago(40))
+        self.write("cortex/procedures/review.md", page("procedure", "## Steps\n\n1. Read.\n", title="Review",
+                                                       status="emerging", summary="How to review.", **dates))
+        self.write("cortex/concepts/spacing.md", page("concept", "An idea.\n", **dict(VALID, **dates)))
+        self.assertEqual(sorted(p.stem for p in self.brain().due_for_rehearsal()), ["review", "spacing"])
+        self.log(f"{ago(1)} recall rehearse fully -> [[review]]")
+        self.assertEqual([p.stem for p in self.brain().due_for_rehearsal()], ["spacing"])
+
+    def test_check_lists_a_question_set_that_expects_a_page_no_longer_there(self):
+        # The owner's set names pages from outside them: a rename, a merge or a forget can leave it behind.
+        self.write("cortex/concepts/spacing.md", page("concept", "Study spread over days lasts.\n", **VALID))
+        self.assertEqual(json.loads(run_brain(self.root, "check", "--json").stdout)["question_set"], [])  # no set
+        self.write("motor/eval-questions.json", json.dumps({"questions": [
+            {"id": "q1", "question": "how far apart should sessions be", "expect": ["spacing"]},
+            {"id": "q2", "question": "what did the old review say", "expect": ["spacing-review-2006"]},
+            {"id": "q3", "question": "", "expect": ["not-asked-yet"]}]}))  # a question left empty is skipped
+        r = run_brain(self.root, "check", "--json")
+        self.assertEqual(json.loads(r.stdout)["question_set"], ["q2: expects [[spacing-review-2006]], which is not a page"])
+        self.assertEqual(r.returncode, 0, r.stdout)  # a warning: the set is the owner's, and eval reads the same
+        self.assertIn("left behind): 1", run_brain(self.root, "check").stdout)
+        self.write("motor/eval-questions.json", "{not json")
+        self.assertEqual(json.loads(run_brain(self.root, "check", "--json").stdout)["question_set"],
+                         ["motor/eval-questions.json cannot be read as a question set (JSONDecodeError)"])
+
+    def test_the_concept_template_has_a_place_for_where_it_stops(self):
+        with open(os.path.join(ENGINE, "templates", "concept.md"), encoding="utf-8") as fh:
+            headings = [line[3:].strip() for line in fh if line.startswith("## ")]
+        self.assertLess(headings.index("What supports it"), headings.index("Where it stops"))
+        self.assertLess(headings.index("Where it stops"), headings.index("What argues against it"))
 
     def test_forgetting_a_source_shows_what_rests_on_it_then_removes_it_whole(self):
         self.write("senses/bad.md", "a bad source")
@@ -223,6 +316,27 @@ class Memory(TempBrain):
         self.write("cortex/concepts/recent.md", page("concept", "[[linked]]", updated=ago(10)))
         self.write("cortex/episodes/ep.md", page("episode", updated=old))
         self.assertEqual([p.stem for p in self.brain().dormant_candidates()], ["faded"])
+
+    def test_a_link_keeps_a_page_only_while_the_page_it_comes_from_is_in_use(self):
+        # F3: /sleep links pages both ways, so with every link counting nothing linked ever faded.
+        old = ago(400)
+        self.write("cortex/concepts/a.md", page("concept", "See [[b]].", updated=old))
+        self.write("cortex/concepts/b.md", page("concept", "See [[a]].", updated=old))
+        self.write("cortex/concepts/c.md", page("concept", "See [[d]].", updated=old))
+        self.write("cortex/concepts/d.md", page("concept", "Alone.", updated=old))
+        reviewed = dict(status="reviewed", outcome="held", updated=old)
+        self.write("cortex/decisions/done.md", page("decision", "Rested on [[c]].", **reviewed))
+        v = self.brain()
+        self.assertEqual(sorted(p.stem for p in v.dormant_candidates()), ["a", "b", "c", "d"])  # a cluster no one uses
+        self.log(f"{ago(20)} recall what links where -> [[a]]")  # a is in use: what it points to stays
+        self.write("cortex/concepts/c.md", page("concept", "See [[d]].", updated=ago(5)))  # so is c, edited
+        self.assertEqual(sorted(p.stem for p in self.brain().dormant_candidates()), [])
+        # Now only d is in use (the log holds this line alone): it keeps itself, and links nothing to keep.
+        self.log(f"{ago(20)} recall what links where -> [[d]]")
+        self.write("cortex/concepts/c.md", page("concept", "See [[d]].", updated=old))
+        self.assertEqual(sorted(p.stem for p in self.brain().dormant_candidates()), ["a", "b", "c"])
+        days = vaultlib.Vault(self.root, today=self.brain().today, tuning={"dormant_days": 500})
+        self.assertEqual(days.dormant_candidates(), [])  # every page is in use within 500 days
 
     def test_a_link_from_its_own_episode_does_not_keep_a_page(self):
         old = ago(400)

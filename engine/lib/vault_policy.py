@@ -69,7 +69,9 @@ WHY = {
 # what: what it does, for the owner who decides whether to allow it
 # command: the `brain` command it is, with its arguments; None for one that takes a target
 #          (a URL, a page, an input) and so is never a fixed action: it is here to be
-#          refused for the right reason, and so that the policy page cannot name it
+#          refused for the right reason, and so that the policy page cannot name it. A
+#          changing one with none (session) is run by its hook alone, which asks
+#          decide() as `brain act` does; the policy may name it
 # again: whether it may be run a second time when nobody knows if the first run ended (a
 #        crash after it began). True for what only reads or rewrites what it derives.
 Action = collections.namedtuple("Action", "tier what command again", defaults=(True,))
@@ -86,6 +88,10 @@ ACTIONS = {
     "graph": Action(CHANGES, "write the link graph as one page into motor/graph/", ("graph", "--format", "html")),
     "work": Action(CHANGES, "carry out the reminders that name an action, a step each, and write each step in the log",
                    ("work",)),
+    # Run by the SessionEnd hook (hooks/capture_session.py) with the session it ends, never by `brain act` or a
+    # reminder: it has no fixed command. Off until the owner's policy line names it.
+    "session": Action(CHANGES, "save what the owner typed in a session in this brain as a note in inbox/, when the "
+                               "session ends (its hook)", None),
     "door": Action(OUTSIDE, "take the notes that wait in the folder at the door, which is outside the brain", None),
     "fetch": Action(OUTSIDE, "a web page into senses/", None),
     "import": Action(OUTSIDE, "the notes of another tool into senses/", None),
