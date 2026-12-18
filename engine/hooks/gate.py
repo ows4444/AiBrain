@@ -3,7 +3,7 @@
 
     gate.py pre    before a Write, Edit, MultiEdit, NotebookEdit or Bash call:
                    protect_senses, protect_log, protect_policy, protect_expected,
-                   validate_page (first pass)
+                   protect_steps, validate_page (first pass)
     gate.py post   after a Write, Edit or MultiEdit:
                    validate_page (the file as written), scan_secrets
 
@@ -15,10 +15,10 @@ run alone).
 
 A wall is loaded when its turn comes, inside the guard that runs it. So one that
 cannot be loaded has raised, like one that fails halfway: it is logged, the call
-is blocked when it writes into senses/, cortex/decisions/ or the policy page, and
-the other walls still give their answer. A wall that does not read the tool being
-called is not loaded at all: a Bash command costs the senses and policy walls and
-nothing else.
+is blocked when it writes into senses/, cortex/decisions/, the policy page, the
+runs record or a project page, and the other walls still give their answer. A
+wall that does not read the tool being called is not loaded at all: a Bash
+command costs the senses, policy and steps walls and nothing else.
 """
 import importlib
 import sys
@@ -32,6 +32,7 @@ EVENTS = {
             ("protect_log", "check", WRITES),
             ("protect_policy", "check", WRITES + ("NotebookEdit", "Bash")),
             ("protect_expected", "check", WRITES),
+            ("protect_steps", "check", WRITES + ("NotebookEdit", "Bash")),
             ("validate_page", "before", WRITES)),
     "post": (("validate_page", "written", None),
              ("scan_secrets", "check", None)),

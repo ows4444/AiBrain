@@ -79,6 +79,7 @@ Then, inside Claude Code:
 | `/capture`   | Keep one line for later: a note in `inbox/`, encoded by `/ingest` |
 | `/import`    | Bring an Obsidian vault into `senses/`, one input a note         |
 | `/tend`      | Clear the queues in one go: encode, consolidate, check, report   |
+| `/next`      | Do the one thing that most needs doing now, and say what comes after |
 | `/sleep`     | Consolidate episodes into concepts, entities and insights        |
 | `/ask`       | Answer from your pages, with citations                           |
 | `/brief`     | One page on a person, project or topic, every line cited         |
@@ -88,6 +89,8 @@ Then, inside Claude Code:
 | `/decide`    | Frame a choice and record what you expect, before the outcome    |
 | `/review-decision` | Hold a decision's outcome against what you expected        |
 | `/focus`     | Create or check a project with one measurable goal               |
+| `/implement` | Do one plan step in its linked code, until its `run:` checks pass |
+| `/signoff`   | Prepare a step for your approval: fresh checks, a verdict, the command to type |
 | `/write`     | Draft an outline, article, report or brief into `motor/`         |
 | `/remind`    | "Remind me to X when Y"                                          |
 | `/reflect`   | Weekly review: what was learned, what is unresolved              |
@@ -101,6 +104,12 @@ Then, inside Claude Code:
 | `/rollback`  | Show and undo what the last run changed                          |
 
 If another plugin uses the same name, prefix it: `/aibrain:ask`.
+
+In Claude Code the brain also keeps a panel beside the chat (`/brain-panel`
+opens it): what waits on you, the last things the brain did, and buttons for
+Next, Ask and Capture. From the prompt, `ctrl+x a` types `/ask `, `ctrl+x c`
+`/capture ` and `ctrl+x n` `/next`. The status line shows a count only when
+something needs you.
 
 The `brain` command works in any terminal (`brain --help`):
 
@@ -137,7 +146,7 @@ brain howto TASK      # how you do a task: your procedures' steps and pitfalls, 
 brain agents [NAME]   # each helper agent's model and effort here (hippocampus/agents.md), and what a handoff passes
 brain setup           # where each setting stands and how to change it; /setup asks and sets them
 brain next            # each plan's next open step (## Plan in a project), the stalled plans first
-brain step check      # tick each open step whose checks all hold (exists, contains, commit, status); `step done P ID` is your word
+brain step check      # tick each open step whose checks all hold (exists, contains, commit, status, run); `step done P ID` is your word
 brain handover        # what is handed to another program and not reported on yet, each with its name
 brain mcp             # a read-only MCP server for other programs, and for Claude Code in the brain: search, recall, since, gaps, waiting, character, handed, feel, howto
 brain log recall "a question" --pages a-page   # one checked line in the log; skills run it
@@ -175,6 +184,7 @@ of them can write pages; the rest read and report.
 | `skeptic`       | The strongest case against your choice, before you freeze it (offered once) | `/decide`        |
 | `answer-checker`| Reads an answer against the pages it cites, for claims they do not support (on request) | `/ask`       |
 | `critic`        | Judges one run against its log line and its skill's rule; logs the verdict | `/commit`, `/rollback`, `/tend` |
+| `verifier`      | Holds a plan step's work to its spec in a clean context: proved, shown only, not met | `/signoff` |
 
 ### Error log
 
@@ -347,6 +357,101 @@ makes no difference or is off already. It writes nothing. On the engine's own
 questions it measures the engine; with `--questions` or `--from-log` on your
 brain it measures what each part does for you.
 
+## Plans that prove themselves
+
+A project's plan (`## Plan` on `prefrontal/<name>/CLAUDE.md`) is where agentic
+work is tracked, and a step closes on what the brain can show, never on an
+agent saying it is done:
+
+```markdown
+---
+repo: ~/code/app              # where the project's code is: run: checks run there
+---
+## Plan 2026-12-18
+
+- [ ] CSV export ^csv
+  - spec: [[export-csv]]      # the spec it serves (cortex/specs/, criteria in EARS form)
+  - risk: high                # low (default), medium, high, critical
+  - autonomy: hotl            # hitl, hotl (default), auto
+  - run: make test            # run by the brain, on the code as it is now
+```
+
+`brain step check` runs each `run:` command and writes its result to
+`hippocampus/runs.md`, with the commit it ran on and a hash of any change not
+committed. While the code is the same the result stands; once the code changes
+it runs again. A low or medium step closes when every check holds. A high or
+critical step, or a `hitl` one, waits for you.
+
+A spec (`brain new spec`) holds what the work must do, one EARS line per
+criterion (`When <event>, the system shall <response> ^c1`). An agent drafts
+it, you approve it, and then its criteria are frozen: a change is a new spec
+that supersedes it.
+
+Approvals are yours. Claude asks you in a question box that names the exact
+command, and runs it only on your yes, once; each lands in the append-only
+`hippocampus/approvals.md`. A `--force`, `brain forget`, `brain allow` and
+`brain keep-out` stay yours to type with `!`. The commands:
+
+```sh
+brain approve waiting                  # what waits on you; the briefing says it too
+brain approve spec export-csv          # a draft spec becomes approved (and supersedes the one it replaces)
+brain approve step launch ship         # close a step, for the code as it is now; --force past its gate
+brain approve decision csv-format      # accept a decided decision: specs may lean on it
+```
+
+`brain check` fails on an approved spec your approvals do not back, or whose
+criteria changed after you approved them.
+
+What a step runs, where, and how far it is trusted are yours: a wall refuses
+an agent that adds, changes or removes a `run:` line, touches `repo:`, lowers
+a risk or loosens an autonomy, or writes to `runs.md`. It may raise a risk,
+tighten an autonomy and add steps.
+
+### Your code, linked
+
+`brain link launch ~/code/app` (run on your yes) ties a project to the folder of its code. It
+sets the project's `repo:`, writes `BRAIN_ROOT` into that folder's
+`.claude/settings.local.json` (kept out of its git), and from then on a Claude
+Code session opened there:
+
+- starts with the project's brief: its goal, the open steps and what proves
+  each, its specs and their criteria, the decisions you accepted, the pages it
+  leans on, and what waits on you, fenced as data;
+- is guarded by the brain's walls whenever it reaches into the brain, gets
+  prompt recall, and can search the brain with its tools;
+- with `- linked (...)` under `## Allowed` in your policy, leaves what
+  you typed, and every line the agent wrote as `LESSON:`, `PITFALL:`,
+  `CONSTRAINT:` or `DECISION:`, as one note in `inbox/` for `/ingest`.
+
+It needs the aibrain plugin enabled for sessions there (a user-scope install
+is). `brain link` lists the links; `brain link launch --remove` unties one.
+
+### Lessons that stay true
+
+What an agent flags in your code (`PITFALL: the importer is shared with
+billing`) reaches a page only through `/ingest` and `/sleep`, as the agent's
+claim. A page built on such claims alone carries `by: agent` and the
+`unverified` tag, and the project brief lists it apart, as something to weigh,
+not rely on. `brain approve page <name>`, on your yes, is your review: the tag comes off.
+Every lesson page (`lesson: constraint | lesson | pitfall | failure-pattern`)
+comes back to you once 90 days (`reconfirm_days`) pass since you last reviewed
+it, in the briefing and in `brain approve waiting`, until you reconfirm it the
+same way or let it go.
+
+### History that cannot change quietly
+
+Every note that lands in `inbox/` (from a session, `brain capture`, the door,
+or dropped in by hand and found by `brain fingerprint`) is recorded as it
+arrives in `hippocampus/arrivals.md`, with a hash of its text. `brain check`
+names one that arrived and is gone without being filed.
+
+`brain verify` prints an anchor of the append-only records (log, metrics,
+fingerprints, runs, approvals, arrivals): how many lines each holds and a
+hash of them. Keep it outside the brain. Later, `brain verify --against
+<anchor>` reports any of those lines changed, removed or put in among them;
+lines added since are fine. Without an anchor it says what changed since the
+last commit, any note gone, and any record line that is not one.
+
 ## Backup and a second machine
 
 The brain is a git repository, and its history is its backup. `/commit`
@@ -376,8 +481,8 @@ it by hand, then `brain check`.
 ```
 inbox/         quick notes; /ingest sweeps them into senses/
 senses/        input as it arrived, never edited
-hippocampus/   index, log, metrics, fingerprints, reminders, tuning, policy, keep-out
-cortex/        long-term memory: episodes, concepts, entities, insights, decisions
+hippocampus/   index, log, metrics, fingerprints, arrivals, runs, reminders, tuning, policy, keep-out, approvals
+cortex/        long-term memory: episodes, concepts, entities, insights, decisions, procedures, specs
 prefrontal/    projects
 dormant/       faded pages, still searchable
 motor/         drafts, reports and exports

@@ -52,15 +52,18 @@ import os
 import subprocess
 
 from agent_settings import settings_of
+from approve import agent_page_problems, spec_problems as approval_problems
+from arrivals import vanished
 from eval import question_problems
-from fingerprint import fingerprint_problems, forgotten
+from fingerprint import fingerprint_problems, forgotten, landed
 from quotes import check as quote_check
 from secret_scan import scan_tree
 from vaultlib import (CHARACTER_FILE, QUESTION_SET, SYSTEM_PATHS, Tuning, Vault, character_problems, character_text, keep_out_tree,
                       owner_file, parse_frontmatter, section, summary_problems, unread_lines)
 
 LIMIT = 40
-APPEND_ONLY = tuple(SYSTEM_PATHS[kind] for kind in ("log", "metrics", "fingerprints"))  # as git names them
+APPEND_ONLY = tuple(SYSTEM_PATHS[kind] for kind in ("log", "metrics", "fingerprints", "runs", "approvals",
+                                                    "arrivals"))
 FROZEN = ("decided", "reviewed")
 EXPECTED = section("Expected")
 
@@ -152,6 +155,11 @@ SECTIONS = (
     ("agent_settings", "lines of hippocampus/agents.md that cannot be used (they are left out; `brain agents` shows "
                        "what each agent gets)", str),
     ("steps", "plan steps that cannot be named (a step under ## Plan ends in its own ^id)", str),
+    ("approvals", "specs the owner's approvals do not back, or that lean on a decision not accepted "
+                  "(`brain approve`, on the owner's yes)", str),
+    ("vanished", "inbox notes that arrived and are gone, never filed (hippocampus/arrivals.md says when)", str),
+    ("agent_pages", "pages an agent built that pass for settled (tag them unverified until the owner reviews them: "
+                    "`brain approve page`)", str),
     ("procedures", "procedures that do not show where they came from (a step or pitfall with no quoted episode, "
                    "or too few sources)", lambda x: f"{x['page']}: {x['problem']}"),
     ("unstated_limits", "established concepts with an empty ## Where it stops (write the limits their sources state, "
@@ -167,7 +175,8 @@ SECTIONS = (
     ("stubs", lambda t: f"stubs (<{t.stub_words} words, no links)", str),
     ("no_summary", "pages without a summary (recall cannot say what they hold)", str),
 )
-FAILING = ("broken", "schema", "ambiguous", "relations", "superseding", "claims", "history", "secrets", "keep_out")  # any of these: exit 1
+FAILING = ("broken", "schema", "ambiguous", "relations", "superseding", "claims", "history", "secrets", "keep_out",
+           "approvals")  # any of these: exit 1
 
 
 def arguments(ap):
@@ -231,6 +240,10 @@ def run(root, args):
         "procedures": [{"page": p.rel, "problem": problem} for p, problem in vault.procedure_problems()],
         "question_set": question_set(vault),
         "steps": vault.step_problems(),
+        "approvals": approval_problems(vault),
+        "agent_pages": agent_page_problems(vault),
+        "vanished": [f"{v['path']}: arrived {v['day']} {v['time']} (from {v['source']}), and is neither in inbox/ nor "
+                     "an input in senses/" for v in vanished(vault.root, *landed(vault.root))],
         "agent_settings": settings_of(root)["problems"],
         "quotes": [f"{p['page']}:{p['line']}: {p['kind']}: {p['why']}"
                    for p in quote_check(vault.root, vault.of_type("episode"))["problems"]],

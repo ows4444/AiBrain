@@ -67,9 +67,9 @@ guesses never look alike (tags and what each must carry:
    never offer it twice for one decision. On a yes, the `skeptic` agent gets
    the page as it stands: show its case whole and let them keep, change, or
    add to `## Expected` in their own words.
-5. Set `status: decided` and `review:` to when the outcome will be visible;
-   ask the owner if unsure. Default three months.
-6. Log: `brain log decide "<decision>" --pages <page> --result "review <date>"`.
+5. Set `status: decided` and `review:` to when the outcome will be visible (ask if unsure; three months).
+6. Log: `brain log decide "<decision>" --pages <page> --result "review <date>"`. Specs lean only
+   on accepted ones: ask in a question box naming `brain approve decision <page>`; run it on yes.
 
 **Review** is its own skill, `/review-decision`, so that it can be run or
 scheduled alone: what happened, how each guess turned out, the outcome, the

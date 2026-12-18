@@ -8,8 +8,9 @@ context, so the owner sees the queues all session at no cost in tokens.
     brain | senses 0 | sleep 0 | rehearse 2 | context 5%
 
 `senses` is input not yet encoded, `sleep` the episodes and decisions awaiting
-consolidation, `rehearse` the pages due. Inbox notes, reminders due and
-decisions to review are added only when there are any. `context` is how full
+consolidation, `rehearse` the pages due. Inbox notes, reminders due,
+decisions to review and approvals (what waits on the owner's yes, as
+`brain approve waiting` lists it) are added only when there are any. `context` is how full
 the context window is, from the JSON Claude Code passes on stdin; run by hand,
 with no stdin, the line ends before it. A caller that leaves stdin open and
 sends nothing (a shell tool, a script) gets the line without it after a short
@@ -20,14 +21,14 @@ wait, not a hang.
     🧠 🔁 2 · 🧩 64%
 
 Only what needs the owner is shown: a count above zero (👀 senses, 📥 inbox,
-💤 sleep, 🔁 rehearse, ⏰ reminders, 🧭 decisions) and the context fill once
+💤 sleep, 🔁 rehearse, ⏰ reminders, 🧭 decisions, ✋ approvals) and the context fill once
 it reaches CONTEXT_SHOWN. Nothing to show prints nothing, and the row is
 empty. The line is pushed to the right edge with spaces, from the `COLUMNS`
 Claude Code sets. Skills and scripts read the plain form, which never changes.
 
 It never fails loudly: a status line that prints a traceback is worse than none.
 A crash leaves one line in the error log (`brain errors`) and prints nothing.
-`--json` gives the six counts, `context` (the fill, or null) and the `line`.
+`--json` gives the seven counts, `context` (the fill, or null) and the `line`.
 """
 import json
 import os
@@ -35,6 +36,7 @@ import select
 import sys
 import unicodedata
 
+from approve import waiting
 from errlog import note
 from vaultlib import Vault, inbox_notes
 
@@ -42,7 +44,8 @@ from vaultlib import Vault, inbox_notes
 STDIN_WAIT = 0.5  # seconds to wait for Claude Code's JSON before printing without it
 CONTEXT_SHOWN = 60  # the bar shows the context fill from this percentage up
 MARGIN = 4          # cells kept free at the right edge, which Claude Code pads itself
-ICONS = {"senses": "👀", "inbox": "📥", "sleep": "💤", "rehearse": "🔁", "reminders": "⏰", "decisions": "🧭"}
+ICONS = {"senses": "👀", "inbox": "📥", "sleep": "💤", "rehearse": "🔁", "reminders": "⏰", "decisions": "🧭",
+         "approvals": "✋"}
 
 
 def context_fill(payload):
@@ -56,12 +59,14 @@ def counts(root):
     vault = Vault(root)
     return {"senses": len(vault.unencoded()), "sleep": len(vault.unconsolidated()),
             "rehearse": len(vault.due_for_rehearsal()), "inbox": len(inbox_notes(root)),
-            "reminders": len(vault.due_intentions()), "decisions": len(vault.decisions_due())}
+            "reminders": len(vault.due_intentions()), "decisions": len(vault.decisions_due()),
+            "approvals": sum(len(names) for names in waiting(vault).values())}
 
 
 def line(found, fill=None):
     parts = [f"{label} {found[label]}" for label in ("senses", "sleep", "rehearse")]
-    parts += [f"{label} {found[label]}" for label in ("inbox", "reminders", "decisions") if found[label]]
+    parts += [f"{label} {found[label]}" for label in ("inbox", "reminders", "decisions", "approvals")
+              if found[label]]
     if fill is not None:
         parts.append(f"context {fill}%")
     return "brain | " + " | ".join(parts)

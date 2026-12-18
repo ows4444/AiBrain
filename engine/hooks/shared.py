@@ -79,8 +79,12 @@ def shell_changes(path):
 
 SENSES_WORD = re.compile(word("senses"), re.I)
 # What is written there is never undone, or (the policy page) decides what may run with nobody there.
-IRREVERSIBLE = ("senses" + os.sep, os.path.join("cortex", "decisions", ""), os.path.join("hippocampus", "policy.md", ""))
+IRREVERSIBLE = ("senses" + os.sep, os.path.join("cortex", "decisions", ""), os.path.join("hippocampus", "policy.md", ""),
+                os.path.join("hippocampus", "runs.md", ""), os.path.join("hippocampus", "approvals.md", ""))
 POLICY_WORD = re.compile(word(r"policy\.md"), re.I)
+RUNS_WORD = re.compile(word(r"(?:runs|approvals)\.md"), re.I)
+# A project page: what proves its steps and how far they are trusted are the owner's (protect_steps).
+PROJECT_PAGE = re.compile(r"^prefrontal[/\\][^/\\]+[/\\]claude\.md$", re.I)
 
 # Of a transcript, what is read from its end: a long session's is many megabytes, and a hook runs at every stop.
 TAIL_BYTES = 4_000_000
@@ -228,19 +232,21 @@ def ask(source, reason):
 
 
 def irreversible(data):
-    """True when the call writes where nothing can be undone, senses/ or cortex/decisions/, or the policy page.
+    """True when the call writes where nothing can be undone, senses/ or cortex/decisions/, or decides what may
+    run: the policy page, the record of what was run (hippocampus/runs.md), a project page.
 
-    A shell command counts when it names senses or the policy page, which are what a wall reads commands for,
-    or when its shell stands in senses/, where a name with no folder before it is an input.
+    A shell command counts when it names senses, the policy page or the runs record, which are what a wall reads
+    commands for, or when its shell stands in senses/, where a name with no folder before it is an input.
     """
     args = data.get("tool_input")
     args = args if isinstance(args, dict) else {}
     if data.get("tool_name") == "Bash":
         command = str(args.get("command", ""))
-        return bool(SENSES_WORD.search(command) or POLICY_WORD.search(command)
+        return bool(SENSES_WORD.search(command) or POLICY_WORD.search(command) or RUNS_WORD.search(command)
                     or within(shell_folder(data), os.path.join(ROOT, "senses")))
     path = str(args.get("file_path") or args.get("notebook_path") or "")
-    return bool(path) and fold(from_root(path) + os.sep).startswith(IRREVERSIBLE)
+    return bool(path) and (fold(from_root(path) + os.sep).startswith(IRREVERSIBLE)
+                           or bool(PROJECT_PAGE.match(from_root(path))))
 
 
 def judge(walls, data):

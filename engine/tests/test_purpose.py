@@ -154,7 +154,8 @@ Notes after the steps.
         self.assertIn("launch (active): 0 pages, 0 decisions, 0 feedback, 2 of 4 steps done, next ^report", out)
         report = json.loads(run_brain(self.root, "introspect", "--projects", "--json", check=True).stdout)["projects"]
         self.assertEqual(report[0]["steps"][0], {"id": "printer", "text": "Pick a printer", "done": True,
-                                                 "checks": [["exists", "outputs/quote.pdf"]], "line": 13})
+                                                 "checks": [["exists", "outputs/quote.pdf"]], "line": 13,
+                                                 "risk": "low", "autonomy": "hotl", "spec": None})
         self.assertNotIn("steps done", out.split("launch (active)")[1].split("\n")[1])  # quiet: no plan, nothing said
 
     def test_check_names_a_step_with_no_id_and_an_id_two_steps_share(self):

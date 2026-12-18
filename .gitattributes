@@ -4,3 +4,6 @@
 hippocampus/log.md merge=union
 hippocampus/metrics.md merge=union
 hippocampus/fingerprints.md merge=union
+hippocampus/runs.md merge=union
+hippocampus/approvals.md merge=union
+hippocampus/arrivals.md merge=union

@@ -70,6 +70,12 @@ updates earlier pages, never the reverse.
      left out (`brain check` lists an uncited one). A procedure that exists
      gains the episode's steps and pitfalls the same way; `emerging` becomes
      `established` with two sources, as a concept does.
+   - a lesson from the work (a constraint, lesson, pitfall or failure
+     pattern, often from a linked project's session note) that makes or
+     joins a page: set `lesson:` to its kind and link the project. When
+     every source of it is what an agent noted (`## Flagged by the agent`),
+     also set `by: agent` and the `unverified` tag: it counts once the owner
+     reviews it (`brain approve page <name>`, on their yes in a question box).
    - otherwise leave it on the episode. Not consolidating is correct here.
      A candidate raised only by generated episodes stays there however many
      explorations name it; once a real episode names it too, link the

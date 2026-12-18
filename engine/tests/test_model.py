@@ -183,15 +183,19 @@ class Registry(TempBrain):
 
     def test_each_system_file_and_each_folder_of_cortex_is_said_once(self):
         sys.path.insert(0, os.path.join(ENGINE, "lib"))
+        import approve
+        import arrivals
         import fingerprint
         import index
         import introspect
+        import runs
         # the leaf modules name their own file, since they import nothing; the registry agrees with each
         self.assertEqual({kind: vaultlib.system_path(kind) for kind in vaultlib.SYSTEM_PATHS},
                          {"log": vaultlib.LOG_PATH, "index": index.INDEX, "metrics": introspect.METRICS,
                           "tuning": vaultlib.TUNING_PATH, "policy": vaultlib.POLICY_PATH,
                           "fingerprints": fingerprint.FINGERPRINTS, "intentions": os.path.join("hippocampus", "intentions.md"),
-                          "keep-out": vaultlib.KEEP_OUT_PATH, "agents": os.path.join("hippocampus", "agents.md")})
+                          "keep-out": vaultlib.KEEP_OUT_PATH, "agents": os.path.join("hippocampus", "agents.md"),
+                          "runs": runs.RUNS, "approvals": approve.APPROVALS, "arrivals": arrivals.ARRIVALS})
         self.assertEqual(tuple(vaultlib.TYPE_FOLDERS), vaultlib.PAGE_TYPES)
         for folder in vaultlib.TYPE_FOLDERS.values():  # and a new brain has every one of them
             self.assertTrue(os.path.isdir(os.path.join(ENGINE, "templates", "brain", "cortex", folder)), folder)

@@ -27,12 +27,13 @@ KEYS = {
     "act": ("act", [], ["actions", "allowed", "once", "policy"]),
     "act NAME": ("act", ["feel"], ["action", "failed", "line", "ran", "said", "tier", "why"]),
     "check": ("check", [], [
-        "agent_settings", "ambiguous", "avg_degree", "broken", "claims", "gaps", "history", "keep_out", "links", "log", "log_unread",
+        "agent_pages", "agent_settings", "ambiguous", "approvals", "avg_degree", "broken", "claims", "gaps", "history", "keep_out", "links", "log", "log_unread",
         "log_unresolved",
         "near_duplicates", "no_summary", "not_in_index", "orphans", "pages", "personal", "procedures", "question_set", "quotes",
         "relations",
         "schema", "superseding",
-        "secrets", "shared_names", "steps", "stubs", "to_dormant", "tuning", "undated", "unstated_limits", "untagged"]),
+        "secrets", "shared_names", "steps", "stubs", "to_dormant", "tuning", "undated", "unstated_limits", "untagged",
+        "vanished"]),
     "introspect": ("introspect", [], SUMMARY),
     "introspect --json": ("introspect", ["--json"], SUMMARY + [
         "candidate_pairs", "candidates", "contradictions", "decisions", "dormant", "due", "encoding", "gaps",
@@ -55,7 +56,7 @@ KEYS = {
     "since": ("since", ["2026-01"], ["created", "from", "operations", "questions", "rehearsals", "until", "updated"]),
     "log": ("log", ["recall", "a question", "--pages", "spacing-effect"], ["line", "pages", "written"]),
     "index": ("index", [], ["added", "changed", "listed", "removed", "written"]),
-    "fingerprint": ("fingerprint", [], ["recorded"]),
+    "fingerprint": ("fingerprint", [], ["arrived", "recorded"]),
     "ground": ("ground", ["senses/cepeda.md"], ["checked", "file", "ungrounded"]),
     "quotes": ("quotes", [], ["checked", "cuts", "problems", "skipped"]),
     "handover": ("handover", [], ["date", "note", "returned", "scheduled", "waiting"]),
@@ -63,6 +64,9 @@ KEYS = {
     "howto": ("howto", ["review"], ["procedures", "task"]),
     "agents": ("agents", [], ["agents", "page", "preset", "problems"]),
     "allow": ("allow", ["index"], ["action", "did", "line", "page", "written"]),
+    "approve": ("approve", ["waiting"], ["decisions", "kind", "pages", "specs", "steps"]),
+    "link": ("link", [], ["projects"]),
+    "verify": ("verify", [], ["anchor", "history", "records", "vanished"]),
     "disallow": ("disallow", ["index"], ["action", "did", "line", "page", "written"]),
     "keep-out": ("keep-out", ["add", "Project Nightjar"], ["did", "line", "number", "page", "written"]),
     "setup": ("setup", [], ["agents_own", "agents_preset", "allowed", "character", "checkpoint", "date", "door", "goals",
@@ -120,7 +124,7 @@ KEYS = {
     "synth": ("synth", ["{tmp}/made", "--pages", "12"], ["links", "log_lines", "out", "pages"]),
     "bench": ("bench", ["--pages", "10"], ["commands", "hooks", "links", "log_lines", "pages", "repeat", "seed", "vault"]),
 }
-STATUSLINE = ["context", "decisions", "inbox", "line", "rehearse", "reminders", "senses", "sleep"]
+STATUSLINE = ["approvals", "context", "decisions", "inbox", "line", "rehearse", "reminders", "senses", "sleep"]
 RECALL_ROW = sorted(ROW + ["against", "confidence", "flags", "from", "hop", "replaced_by", "section"])
 
 

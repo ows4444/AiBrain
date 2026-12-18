@@ -16,6 +16,7 @@ import hashlib
 import os
 import re
 
+import arrivals
 from vault_model import clock_day
 
 FINGERPRINTS = os.path.join("hippocampus", "fingerprints.md")
@@ -87,6 +88,19 @@ def recorded(root):
     return read(root)[0]
 
 
+def landed(root):
+    """(the sha256 of every input in senses/ now and every one ever fingerprinted, the sha256 of every one the
+    owner had forgotten): what arrivals.vanished holds an inbox note against."""
+    held, _, gone_text = read(root)
+    found = set(held.values())
+    for rel in inputs(root):
+        try:
+            found.add(sha256(os.path.join(root, rel)))
+        except OSError:
+            continue
+    return found, gone_text
+
+
 def forgotten(root):
     """Paths the owner had removed with `brain forget`, from the fingerprints."""
     return read(root)[1]
@@ -147,9 +161,14 @@ def arguments(ap):
 
 
 def run(root, args):
-    return {"recorded": record(root)}
+    # and the notes in inbox/ that no line records yet: dropped in by hand, or kept before the record
+    return {"recorded": record(root), "arrived": arrivals.found(root)}
 
 
 def render(result, args):
     new = result["recorded"]
-    return f"fingerprinted {len(new)} input{'s' * (len(new) != 1)}" + "".join(f"\n  {r}" for r in new)
+    out = f"fingerprinted {len(new)} input{'s' * (len(new) != 1)}" + "".join(f"\n  {r}" for r in new)
+    if result.get("arrived"):
+        out += f"\nrecorded {len(result['arrived'])} inbox note(s) as arrived" + "".join(
+            f"\n  {r}" for r in result["arrived"])
+    return out

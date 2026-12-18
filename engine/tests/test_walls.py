@@ -239,7 +239,7 @@ class OneProcessForEachEvent(TempBrain):
     """gate.py runs every wall of an event in turn, and says what each would have said on its own."""
 
     PRE = (("protect_senses.py",), ("protect_log.py",), ("protect_policy.py",), ("protect_expected.py",),
-           ("validate_page.py", "--pre"))
+           ("protect_steps.py",), ("validate_page.py", "--pre"))
     POST = (("validate_page.py",), ("scan_secrets.py",))
 
     def setUp(self):
@@ -275,6 +275,13 @@ class OneProcessForEachEvent(TempBrain):
         self.assertEqual(together.stdout, "" if blocked else "".join(r.stdout for r in alone), payload)
         self.assertEqual(self.logged(), alone_logged, payload)
         return together
+
+    def test_every_hooks_module_hooks_json_names_exists(self):
+        with open(os.path.join(HOOKS, "hooks.json"), encoding="utf-8") as fh:
+            modules = json.load(fh).get("modules", [])
+        self.assertEqual(modules, ["./panel.tsx"])
+        for module in modules:
+            self.assertTrue(os.path.isfile(os.path.join(HOOKS, module)), module)
 
     def test_a_write_starts_one_process_before_and_one_after(self):
         with open(os.path.join(HOOKS, "hooks.json"), encoding="utf-8") as fh:
@@ -350,21 +357,27 @@ class OneProcessForEachEvent(TempBrain):
             self.assertEqual((r.returncode, r.stdout), (1, ""), args)  # wired wrongly: it says so, it refuses nothing
             self.assertIn("usage: gate.py pre | post", r.stderr)
 
-    def test_a_shell_command_loads_the_two_walls_that_read_one_and_no_other(self):
-        # The two walls that read a shell command: what is never edited, and the page only the owner writes.
-        self.assertEqual([name for name, _ in gate.walls("pre", "Bash")], ["protect_senses", "protect_policy"])
-        self.assertEqual([name for name, _ in gate.walls("pre", "NotebookEdit")], ["protect_senses", "protect_policy"])
+    def test_a_shell_command_loads_the_three_walls_that_read_one_and_no_other(self):
+        # The three walls that read a shell command: what is never edited, the pages only the owner writes, and
+        # what proves a plan's steps (the runs record and the project pages).
+        three = ["protect_senses", "protect_policy", "protect_steps"]
+        self.assertEqual([name for name, _ in gate.walls("pre", "Bash")], three)
+        self.assertEqual([name for name, _ in gate.walls("pre", "NotebookEdit")], three)
         self.assertEqual([name for name, _ in gate.walls("pre", "Edit")],
-                         ["protect_senses", "protect_log", "protect_policy", "protect_expected", "validate_page"])
+                         ["protect_senses", "protect_log", "protect_policy", "protect_expected", "protect_steps",
+                          "validate_page"])
         self.assertEqual([name for name, _ in gate.walls("post", "")], ["validate_page", "scan_secrets"])
-        loaded = "import sys, gate; gate.main(['pre']); print(sorted(set(sys.modules) & {%r, %r, %r, %r, %r, %r}))" % (
-            "protect_senses", "protect_log", "protect_policy", "protect_expected", "validate_page", "vaultlib")
+        loaded = "import sys, gate; gate.main(['pre']); print(sorted(set(sys.modules) & {%r, %r, %r, %r, %r, %r, %r}))" % (
+            "protect_senses", "protect_log", "protect_policy", "protect_expected", "protect_steps", "validate_page",
+            "vaultlib")
         for tool, tool_input, modules in (
-                ("Bash", {"command": "ls"}, ["protect_policy", "protect_senses"]),
+                ("Bash", {"command": "ls"}, ["protect_policy", "protect_senses", "protect_steps"]),
                 ("Write", {"file_path": os.path.join(self.root, "motor", "x.md"), "content": "x"},  # no page: no library
-                 ["protect_expected", "protect_log", "protect_policy", "protect_senses", "validate_page"]),
+                 ["protect_expected", "protect_log", "protect_policy", "protect_senses", "protect_steps",
+                  "validate_page"]),
                 ("Write", {"file_path": self.good, "content": page("concept", **VALID)},
-                 ["protect_expected", "protect_log", "protect_policy", "protect_senses", "validate_page", "vaultlib"])):
+                 ["protect_expected", "protect_log", "protect_policy", "protect_senses", "protect_steps",
+                  "validate_page", "vaultlib"])):
             r = subprocess.run([sys.executable, "-c", loaded], input=json.dumps({"tool_name": tool, "tool_input": tool_input}),
                                capture_output=True, text=True, cwd=HOOKS, env=dict(os.environ, CLAUDE_PROJECT_DIR=self.root))
             self.assertEqual(r.stdout.strip(), str(modules), r.stderr)
@@ -623,7 +636,8 @@ class InitialState(unittest.TestCase):
     STATE = ("OWNER.md", "CHARACTER.md", os.path.join("hippocampus", "index.md"), os.path.join("hippocampus", "log.md"),
              os.path.join("hippocampus", "metrics.md"), os.path.join("hippocampus", "fingerprints.md"),
              os.path.join("hippocampus", "intentions.md"), os.path.join("hippocampus", "tuning.md"),
-             os.path.join("hippocampus", "policy.md"), os.path.join("hippocampus", "keep-out.md"))
+             os.path.join("hippocampus", "policy.md"), os.path.join("hippocampus", "keep-out.md"),
+             os.path.join("hippocampus", "agents.md"))  # the owner's choice of models and effort
 
     def template_files(self):
         for dirpath, _, files in os.walk(TEMPLATE):

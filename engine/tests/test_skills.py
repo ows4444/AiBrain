@@ -21,9 +21,9 @@ class SkillWiring(unittest.TestCase):
             self.assertRegex(self.skill(name), r"brain log recall ", name)
 
     def test_every_skill_that_records_an_operation_names_the_command(self):
-        # commit, start and tend write no line of their own: the skills and agents they run do.
+        # commit, start, tend and next write no line of their own: the skills and agents they run do.
         # capture writes none either: a note in inbox/ is no memory yet, and /ingest logs it when it is.
-        for name in sorted(set(os.listdir(SKILLS)) - {"commit", "start", "tend", "capture"}):
+        for name in sorted(set(os.listdir(SKILLS)) - {"commit", "start", "tend", "next", "capture"}):
             self.assertIn("`brain log ", self.skill(name), name)
 
     def test_page_creating_skills_index_what_they_create(self):
@@ -185,7 +185,8 @@ class SkillWiring(unittest.TestCase):
         expected = {"curator": "haiku", "graph-analyst": "haiku", "encoder": "sonnet",
                     "reviewer": "sonnet", "scout": "sonnet", "consolidator": "inherit", "critic": "inherit",
                     "researcher": "inherit", "resolver": "inherit", "gatekeeper": "inherit", "questioner": "sonnet",
-                    "grader": "sonnet", "skeptic": "inherit", "answer-checker": "inherit"}
+                    "grader": "sonnet", "skeptic": "inherit", "answer-checker": "inherit",
+                    "verifier": "inherit"}
         found = {}
         for name in sorted(os.listdir(os.path.join(ENGINE, "agents"))):
             with open(os.path.join(ENGINE, "agents", name), encoding="utf-8") as fh:
@@ -211,7 +212,8 @@ class SkillWiring(unittest.TestCase):
     def test_the_agents_a_skill_hands_to_exist_and_the_split_skills_point_at_each_other(self):
         agents = {name[:-3] for name in os.listdir(os.path.join(ENGINE, "agents"))}
         for skill, agent in (("maintain", "resolver"), ("export", "gatekeeper"), ("ingest", "encoder"),
-                             ("ingest", "scout"), ("tend", "consolidator"), ("ask", "researcher")):
+                             ("ingest", "scout"), ("tend", "consolidator"), ("ask", "researcher"),
+                             ("signoff", "verifier")):
             self.assertIn(agent, agents)
             self.assertIn(f"`{agent}` agent", self.skill(skill), skill)
         # What answers for the owner asks in three wordings; what writes a page says what it answers.
@@ -249,6 +251,13 @@ class SkillWiring(unittest.TestCase):
         rehearse = " ".join(self.skill("rehearse").split())
         self.assertIn("concept, insight and procedure pages", rehearse)
         self.assertIn('A procedure is asked as "how do you ...?"', rehearse)
+
+    def test_the_owner_interview_asks_choices_in_a_box_and_guesses_the_name_from_git(self):
+        # The owner's choice of 2026-12-18: choices in a question box, goals in their own words.
+        owner = " ".join(self.skill("owner").split())
+        for part in ("question box (AskUserQuestion)", "`git config user.name`", "Save only the name they pick or type",
+                     "Never use their email", "**In text**: each goal and its date"):
+            self.assertIn(part, owner)
 
     def test_setup_asks_and_leaves_the_owner_s_pages_to_the_owner(self):
         # S5.3: the questions; policy and keep-out by the owner's own `!` command; no number asked. S6.3: the agents.

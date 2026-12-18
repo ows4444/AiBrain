@@ -7,7 +7,7 @@ import datetime
 import os
 import re
 
-from vault_model import plan_in, plan_problems
+from vault_model import LINK, plan_in, plan_problems, step_autonomy, step_risk
 
 # What vaultlib hands on to the commands. The rest is for the parts, which import it from here.
 __all__ = ["PurposeMixin"]
@@ -148,9 +148,19 @@ class PurposeMixin:
         return sorted(out, key=lambda p: (not p["stalled"], -p["days"] if p["stalled"] else 0, p["project"]))
 
     def step_problems(self):
-        """`<page>: <problem>` for each plan step that cannot be named: no id, or an id another step has too."""
-        return [f"{proj.rel}: {problem}" for proj, plan in sorted(self.plans().items(), key=lambda kv: kv[0].rel)
-                for problem in plan_problems(plan["steps"])]
+        """`<page>: <problem>` for each plan step that cannot be named (no id, or an id another step has too), that
+        says what it is wrongly (plan_problems), or whose `spec:` names a page that is no spec. A spec link that
+        reaches no page at all is a broken link, which the link check names."""
+        out = []
+        for proj, plan in sorted(self.plans().items(), key=lambda kv: kv[0].rel):
+            out += [f"{proj.rel}: {problem}" for problem in plan_problems(plan["steps"])]
+            for step in plan["steps"]:
+                named = LINK.fullmatch(str(step.get("spec") or ""))
+                target = self.resolve(named.group(1)) if named else None
+                if target is not None and target.type != "spec":
+                    out.append(f"{proj.rel}: line {step['line']}: `spec:` names {target.rel}, a {target.type} page, "
+                               "not a spec")
+        return out
 
     def project_report(self):
         """Each project with its goal, the pages it uses, the decisions that name it, its plan's steps, and how
@@ -166,7 +176,10 @@ class PurposeMixin:
                                        "outcome": d.fields.get("outcome")} for d in decisions],
                         "feedback": sorted(f for f in os.listdir(feedback) if not f.startswith("."))
                         if os.path.isdir(feedback) else [],
-                        "steps": [dict(s, checks=[list(c) for c in s["checks"]]) for s in plan_in(proj.text)[1]],
+                        "steps": [{"id": s["id"], "text": s["text"], "done": s["done"],
+                                   "checks": [list(c) for c in s["checks"]], "line": s["line"],
+                                   "risk": step_risk(s), "autonomy": step_autonomy(s), "spec": s["spec"]}
+                                  for s in plan_in(proj.text)[1]],
                         "stalled": stalled.get(proj.stem)})
         return out
 

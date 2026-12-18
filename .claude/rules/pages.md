@@ -23,10 +23,18 @@ names and the hooks hold.
   ending with the words of a source that shows it, `"..." [[episode]]`, and
   `## Where it stops`. `status: emerging` (one salient episode) or
   `established` (two or more distinct sources), as a concept.
+- **Lesson:** a concept, procedure or insight that is a lesson from the work
+  carries `lesson: constraint | lesson | pitfall | failure-pattern`. One built
+  only on what an agent noted also carries `by: agent` and the `unverified`
+  tag until the owner reviews it (`brain approve page`). Every lesson comes
+  back to the owner once `reconfirm_days` pass since their last review.
 - **Decision:** its fields, its frozen `## Expected` and its line tags are in
   `.claude/rules/decisions.md`.
+- **Spec:** what a project's work must do, as criteria a check can hold it
+  to; its fields, its frozen `## Criteria` and its EARS form are in
+  `.claude/rules/specs.md`.
 
 A page may add `aliases` and at most three `tags`. System types (`index`,
 `log`, `metrics`, `fingerprints`, `intentions`, `tuning`, `policy`,
-`keep-out`, `agents`) belong to their one file in `hippocampus/`, never to a
+`keep-out`, `agents`, `runs`, `approvals`) belong to their one file in `hippocampus/`, never to a
 memory page.

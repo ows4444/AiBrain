@@ -47,14 +47,16 @@ import sys
 
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR", os.getcwd())
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
+import approve  # noqa: E402
 import character  # noqa: E402
 import door  # noqa: E402
 import errlog  # noqa: E402
+import link  # noqa: E402
 import schedule  # noqa: E402
 import setup  # noqa: E402
 import work  # noqa: E402
 from vaultlib import (LOG_PATH, OWNER_FILE, Vault, as_written, clock_day, character_lines, decide, session_brain,  # noqa: E402
-                      inbox_notes, is_brain, owner_text, policy_of, under_title)
+                      find_brain, inbox_notes, is_brain, owner_text, policy_of, under_title)
 
 # The brain may be above the folder the session started in (prefrontal/<name>/).
 STARTED = os.path.realpath(ROOT)
@@ -108,7 +110,8 @@ def inbox_line(came):
 
 
 def attention_lines(vault):
-    """Prediction errors, reminders due and the pages to have at hand; each only when there is one."""
+    """Prediction errors, reminders due, what waits on the owner's approval and the pages to have at hand; each only
+    when there is one."""
     lines = []
     errors = vault.contradiction_queue()
     if errors:
@@ -123,6 +126,14 @@ def attention_lines(vault):
                                                                         for p in asked[:SHOW // 2 + 1])
                      + "): written by you in hippocampus/policy.md, `- <yes> <today>` under `## Once` for this once, "
                        "`- <action>` under `## Allowed` for always")
+    waits = approve.waiting(vault)
+    parts = [f"{len(names)} {one if len(names) == 1 else many} ({', '.join(names[:SHOW // 2 + 1])})"
+             for one, many, names in (("spec to approve", "specs to approve", waits["specs"]),
+                                      ("step only you close", "steps only you close", waits["steps"]),
+                                      ("decision to accept", "decisions to accept", waits["decisions"]),
+                                      ("lesson to review", "lessons to review", waits["pages"])) if names]
+    if parts:
+        lines.append("Your approval: " + ", ".join(parts) + ": I ask you in a question box")
     hand = vault.at_hand()
     if hand:
         lines.append("At hand: " + ", ".join(p.stem for p in hand))
@@ -315,9 +326,19 @@ def briefing(vault, came, upkept=""):
 
 
 def main(argv):
-    """Print the briefing. What waits at the door comes in first; with `--look` it is counted and stays there."""
+    """Print the briefing. What waits at the door comes in first; with `--look` it is counted and stays there.
+
+    A session opened in the code of a linked project (`brain link`) is given that project's brief instead:
+    the agent there works on the code, and the rest of the brain is a search away."""
     if not is_brain(ROOT):
         return
+    if find_brain(STARTED) is None:  # away from the brain, found through $BRAIN_ROOT
+        vault = Vault(ROOT)
+        proj = link.project_at(vault, STARTED)
+        if proj is not None:
+            for line in link.project_brief(vault, proj):
+                print(line)
+            return
     came = door.look(ROOT) if LOOK in argv else door.pull(ROOT)
     upkept = "" if LOOK in argv else upkeep()
     for line in briefing(Vault(ROOT), came, upkept):

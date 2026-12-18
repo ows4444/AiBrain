@@ -3,8 +3,10 @@
 Every memory page starts from one of these. `brain/` is the scaffold for a new,
 empty brain; `project/` is copied by `/aibrain:focus` into `prefrontal/<name>/`.
 A project's `CLAUDE.md` is a system page (`type: project`, with `status:
-active | paused | done`, `goal:` and `due:`): its links count and are checked,
-but it is not a memory page, so the field table below does not apply to it.
+active | paused | done`, `goal:`, `due:`, and `repo:`, the folder of the
+project's code, where its plan's `run:` checks run): its links count and are
+checked, but it is not a memory page, so the field table below does not apply
+to it. `repo:` and every `run:` line are the owner's to write.
 `graph.html` is no page of the brain: `brain graph --format html` fills it
 with the pages and their links and writes it to `motor/graph/`.
 
@@ -14,7 +16,7 @@ with the pages and their links and writes it to `motor/graph/`.
 ---
 title: Canonical name
 summary: One sentence on what the page holds, at most 200 characters
-type: episode | concept | entity | insight | decision | procedure
+type: episode | concept | entity | insight | decision | procedure | spec
 created: YYYY-MM-DD
 updated: YYYY-MM-DD
 aliases: [other names]
@@ -22,7 +24,7 @@ tags: [zero to three, from the Tags section of the brain's CLAUDE.md]
 ---
 ```
 
-The rules for `status` (concepts, procedures and decisions) live in the brain's
+The rules for `status` (concepts, procedures, decisions and specs) live in the brain's
 `CLAUDE.md` > Page contracts. Every field below is defined once, in
 `engine/lib/vault_model.py` (`FIELDS`, which `vaultlib` re-exports): which pages may carry it, its allowed
 values, and whether `brain export` drops it as private. A test keeps this
@@ -33,12 +35,15 @@ table in step with that registry. Lists may be inline, `[a, b]`, or one
 |---|---|---|---|---|
 | `title` | all, required | text | yes | Canonical name; capitals live here, not in the file name |
 | `summary` | all, required once the page has text | one sentence, at most 200 characters | yes | What the page holds, so a reader of `brain recall` or `brain search` can tell whether to open it. Written by whoever wrote the page, from what it says; never derived from headings |
-| `type` | all, required | episode, concept, entity, insight, decision, procedure | yes | Page type |
+| `type` | all, required | episode, concept, entity, insight, decision, procedure, spec | yes | Page type |
 | `created`, `updated` | all, required | YYYY-MM-DD | yes | Dates |
 | `aliases` | all | list | yes | Other names the page resolves by |
 | `answers` | all | up to five short questions (at most 120 characters each), one `  - item` per line | no | The questions this page answers, in the words the owner would ask them in before knowing the page's terms. Search reads them as a field of its own (`weight_answers`), so a question that shares no word with the title can still find the page. Written with the page, by `/ingest` and `/sleep`; not a second summary |
 | `tags` | all | up to three, from the vocabulary | no | |
-| `status` | concept, decision, procedure | concept and procedure: emerging, established; decision: open, decided, reviewed | no | See Page contracts |
+| `status` | concept, decision, procedure, spec | concept and procedure: emerging, established; decision: open, decided, reviewed; spec: draft, approved, superseded | no | See Page contracts |
+| `lesson` | concept, procedure, insight | constraint, lesson, pitfall, failure-pattern | yes | The page is a lesson learned in the work, of that kind: something to hold to (constraint), something learned (lesson), a trap (pitfall), or a way things keep failing (failure-pattern). It holds while the owner says so: `brain approve page` reviews it, and one not reviewed for `reconfirm_days` comes back to them |
+| `by` | concept, procedure, insight | agent | no | The page rests on what an agent noted (lines it flagged in a linked project's code), not on the owner or a source: it carries the `unverified` tag until the owner reviews it (`brain approve page`) |
+| `project` | spec | a link, quoted: `"[[name]]"` | yes | The project the spec serves; its plan's steps name the spec with `- spec: [[page]]` |
 | `input` | episode | path | no | Its path in `senses/`; this marks the input encoded |
 | `url`, `author`, `published` | any | text | yes | Where the content came from; episodes sharing a `url` (or `input`) are one source for the concept bar, and episodes by one `author`, or on one site, are one independent origin for a page's confidence |
 | `consolidated` | episode, decision | YYYY-MM-DD | no | Set by sleep once replayed |

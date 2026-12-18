@@ -92,6 +92,8 @@ ACTIONS = {
     # reminder: it has no fixed command. Off until the owner's policy line names it.
     "session": Action(CHANGES, "save what the owner typed in a session in this brain as a note in inbox/, when the "
                                "session ends (its hook)", None),
+    "linked": Action(CHANGES, "save what the owner typed in a session in a linked project's code, and the "
+                              "lines the agent flagged there, as a note in inbox/, when it ends (its hook)", None),
     "door": Action(OUTSIDE, "take the notes that wait in the folder at the door, which is outside the brain", None),
     "fetch": Action(OUTSIDE, "a web page into senses/", None),
     "import": Action(OUTSIDE, "the notes of another tool into senses/", None),

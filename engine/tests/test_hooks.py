@@ -874,6 +874,69 @@ class SessionCapture(TempBrain):
         self.assertNotIn("/clear", note)
         self.assertEqual(self.errors(), "")
 
+    def test_the_question_a_message_answers_is_kept_above_it_as_context(self):
+        self.write(vaultlib.POLICY_PATH, self.ALLOW)
+        self.said("Set me up please, I want the brain to keep my sessions and to sound like a friend who remembers "
+                  "what I told it last month, without me having to repeat any of it again.")
+        self.answered("Done with that part.\n\nWhich words should no page\never hold?")
+        self.turns.append({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash"}]}})
+        self.turns.append({"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok?"}]}})
+        self.said("none", when="2026-10-03T10:01:00Z")
+        self.answered("Noted. " + "Is that " + "really " * 80 + "all?")
+        self.said("yes, that is all for today, thank you", when="2026-10-03T10:02:00Z")
+        self.answered("ASSISTANT: all saved.")
+        self.said("And the agents: thrifty.", when="2026-10-03T10:03:00Z")
+        self.end()
+        note = self.notes()["session-2026-10-03-abcd1234.md"]
+        self.assertIn("[2026-10-03 10:00]\nSet me up please", note)  # no question before it: none kept
+        self.assertIn("[2026-10-03 10:01]\n> asked: Which words should no page ever hold?\nnone\n", note)
+        self.assertNotIn("Done with that part", note)  # only the paragraph that asks
+        asked = next(line for line in note.splitlines() if line.startswith("> asked: Noted."))
+        self.assertTrue(asked.endswith("...") and len(asked) <= len("> asked: ") + 300, asked)
+        self.assertIn("[2026-10-03 10:03]\nAnd the agents: thrifty.", note)  # a statement, not a question: not kept
+        self.assertNotIn("ASSISTANT", note)
+        self.assertNotIn("ok?", note)  # tool output is never a question
+        self.assertIn("upto: 4\n", note)  # questions are not messages
+
+    def test_an_answer_given_in_a_question_box_is_kept_with_its_question(self):
+        self.write(vaultlib.POLICY_PATH, self.ALLOW)
+        self.said("Clear up the two answers in yesterday's note that say nothing about what they were answering.")
+        self.turns.append({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "AskUserQuestion"}]}})
+        self.turns.append({"type": "user", "timestamp": "2026-10-03T10:01:00Z",
+                           "message": {"content": [{"type": "tool_result", "content": "The user answered: ..."}]},
+                           "toolUseResult": {
+                               "questions": [{"question": "Which step   were you skipping?",
+                                              "options": [{"label": "Upkeep schedule"}, {"label": "Phone notes"}]},
+                                             {"question": "What did none answer?",
+                                              "options": [{"label": "Keep-out words"}]},
+                                             {"question": "Which do you use?",
+                                              "options": [{"label": "Mail"}, {"label": "Chat"}]}],
+                               "answers": {"Which step   were you skipping?": "Upkeep schedule",
+                                           "What did none answer?": "I typed my own answer: the interview, mostly",
+                                           "Which do you use?": "Mail, Chat"},
+                               "annotations": {"Which do you use?": {"notes": "chat more than mail"}}}})
+        self.turns.append({"type": "user", "timestamp": "2026-10-03T10:02:00Z",
+                           "message": {"content": [{"type": "tool_result", "content": "dismissed"}]},
+                           "toolUseResult": {"questions": [], "answers": {}}})
+        self.end()
+        note = self.notes()["session-2026-10-03-abcd1234.md"]
+        self.assertIn("[2026-10-03 10:01]\n> asked: Which step were you skipping?\nchose: Upkeep schedule\n", note)
+        self.assertIn("> asked: What did none answer?\nI typed my own answer: the interview, mostly\n", note)
+        self.assertIn("> asked: Which do you use?\nchose: Mail, Chat\nnote: chat more than mail\n", note)
+        self.assertNotIn("The user answered", note)
+        self.assertIn("upto: 4\n", note)  # one message a question answered; a dismissed box answers nothing
+
+    def test_a_credential_in_a_kept_question_and_no_note_is_written(self):
+        self.write(vaultlib.POLICY_PATH, self.ALLOW)
+        self.said("Wire the deploy script to the staging box, and keep every secret out of the repository please.")
+        self.answered("Should I use the key " + "AKIA" + "ABCDEFGHIJKLMNOP" + " for it?")
+        self.said("Yes, but rotate it after the deploy, and write down that it was rotated and when, so that the "
+                  "next person who touches the box knows.",
+                  when="2026-10-03T10:01:00Z")
+        self.end()
+        self.assertEqual(self.notes(), {})
+        self.assertIn("capture_session refused | session abcd1234: a possible credential", self.errors())
+
     def test_only_a_session_in_the_brain_and_one_that_says_enough(self):
         self.write(vaultlib.POLICY_PATH, self.ALLOW)
         self.a_session()

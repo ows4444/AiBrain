@@ -42,7 +42,7 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 START = "<!-- brain index: the listing below is written by `brain index`; do not edit it by hand -->"
 END = "<!-- brain index: end of the listing -->"
 HEADINGS = {"concept": "Concepts", "entity": "Entities", "insight": "Insights", "procedure": "Procedures",
-            "decision": "Decisions", "episode": "Episodes"}
+            "decision": "Decisions", "spec": "Specs", "episode": "Episodes"}
 OTHER = "Other pages (not one of the memory page types: see `brain check`)"
 EMPTY = "_Nothing yet._"
 SHOWN = 8  # names printed of what was added or removed

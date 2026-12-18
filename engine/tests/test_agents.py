@@ -29,7 +29,8 @@ class AgentSettings(TempBrain):
             self.assertIn(own["effort"], agent_settings.EFFORTS, name)
         self.assertEqual({n for n, own in files.items() if own["group"] == "writes"}, {"encoder", "consolidator"})
         self.assertEqual({n for n, own in files.items() if own["group"] == "judges"},
-                         {"critic", "gatekeeper", "resolver", "questioner", "grader", "skeptic", "answer-checker"})
+                         {"critic", "gatekeeper", "resolver", "questioner", "grader", "skeptic", "answer-checker",
+                          "verifier"})
 
     def test_the_effort_field_is_read_by_the_name_claude_code_reads(self):
         # Claude Code's sub-agents reference: `effort`, low medium high xhigh max; an unknown field is ignored.

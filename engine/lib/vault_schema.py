@@ -12,10 +12,13 @@ Nothing here walks the brain: a page's text is handed in. Vault.schema_problems 
 every page against it, the page hook the one being written. The character page is no
 memory page and has no frontmatter: vault_tuning.character_problems reads its traits.
 """
+import re
+
 from names import slug
 from vault_intentions import intention_problems
 from vault_keep_out import keep_out_problems
-from vault_model import (ANSWER_MAX, CLAIM_SECTIONS, CLAIM_TAGS, DATE, DECISION_STATUSES, FIELDS, FILE_NAME, LINK,
+from vault_model import (ANSWER_MAX, CLAIM_SECTIONS, CLAIM_TAGS, CRITERION, DATE, DECISION_STATUSES, FIELDS, FILE_NAME,
+                         LINK, SPEC_FROZEN, SPEC_STATUSES,
                          MAX_ANSWERS, MAX_TAGS, OUTCOMES, OWNER_SAW, PAGE_TYPES, PROBABILITY_TAGS, PROJECT_FIELDS,
                          REQUIRED_FIELDS, STATUSES, SUMMARY_BODY_WORDS, SUMMARY_MAX, SYSTEM_PATHS, SYSTEM_TYPES,
                          as_list, claims_in, parse_frontmatter, system_type_at)
@@ -80,6 +83,8 @@ def schema_problems(text, vocabulary=None, page_type=None, stem=None, rel=None):
     problems += check_fields(fields, FIELDS)
     if kind in ("concept", "procedure") and fields.get("status") not in STATUSES:
         problems.append(f"{kind} 'status' must be one of {', '.join(STATUSES)}")
+    if kind == "spec":
+        problems += spec_problems(fields, body)
     if kind == "decision":
         problems += decision_problems(fields)
         if fields.get("status") in ("decided", "reviewed"):  # an open one is still being framed
@@ -100,6 +105,31 @@ def schema_problems(text, vocabulary=None, page_type=None, stem=None, rel=None):
     if unknown:
         problems.append(f"tags {unknown} are not in the vocabulary; propose new tags in CLAUDE.md first")
     return problems
+
+
+def spec_problems(fields, body):
+    """A spec's status, its project link, and once it is approved, criteria in the EARS form."""
+    out = []
+    if fields.get("status") not in SPEC_STATUSES:
+        out.append(f"spec 'status' must be one of {', '.join(SPEC_STATUSES)}")
+    project = str(fields.get("project") or "")
+    if project and not re.fullmatch(r"\[\[[^\]|#]+\]\]", project.strip("\"'")):
+        out.append("'project' is the project the spec serves, as a link: project: \"[[name]]\"")
+    if fields.get("status") in SPEC_FROZEN:
+        criteria = criteria_in(body)
+        if not criteria:
+            out.append("an approved spec needs its criteria under ## Criteria, one `- ` line each")
+        out += [f"criterion is not in the EARS form (When <event>, the system shall <response>): {c}"
+                for c in criteria if not CRITERION.match(c)]
+    return out
+
+
+def criteria_in(body):
+    """The top-level `- ` lines under a spec's `## Criteria`, each without its bullet (an id `^c1` kept)."""
+    m = re.search(r"^## Criteria[ \t]*\n(.*?)(?=^## |\Z)", body, re.S | re.M)
+    if not m:
+        return []
+    return [line[2:].strip() for line in m.group(1).splitlines() if line.startswith(("- ", "* ")) and line[2:].strip()]
 
 
 def summary_problems(text):

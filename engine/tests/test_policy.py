@@ -15,7 +15,7 @@ from vault_policy import ACTIONS, CHANGES, FINAL, OUTSIDE, READS, decide  # noqa
 
 DATES = dict(created="2026-01-01", updated="2026-01-01")
 CHANGING = sorted(name for name, action in ACTIONS.items() if action.tier == CHANGES)
-HOOKED = ("session",)  # changing actions a hook runs, on what it hands them: no fixed command
+HOOKED = ("session", "linked")  # changing actions a hook runs, on what it hands them: no fixed command
 PAGE = "hippocampus/policy.md"
 
 
@@ -32,7 +32,7 @@ class Registry(unittest.TestCase):
                     self.assertIn(action.command[0], commands.COMMANDS)  # a `brain` command, called as any is
                 else:
                     self.assertIsNone(action.command)  # nothing to call: it is here to be refused for its reason
-        self.assertEqual(CHANGING, ["fingerprint", "graph", "index", "session", "snapshot", "work"])
+        self.assertEqual(CHANGING, ["fingerprint", "graph", "index", "linked", "session", "snapshot", "work"])
 
     def test_the_one_place_that_says_whether_an_action_may_run(self):
         for name, action in ACTIONS.items():
@@ -96,7 +96,7 @@ class ThePage(Page):
         self.assertEqual(vaultlib.schema_problems(text, rel=vaultlib.POLICY_PATH), [])
         self.assertEqual(vaultlib.schema_problems(text, stem="policy", rel="cortex/concepts/policy.md"), [
             f"type 'policy' belongs only to {PAGE}; a memory page here is one of episode, concept, entity, "
-            "insight, decision, procedure"])
+            "insight, decision, procedure, spec"])
         self.assertEqual(vaultlib.policy_of(self.root), frozenset())  # a brain without the page allows none
 
     def test_check_fails_on_a_line_no_policy_can_hold_and_what_could_be_read_is_in_force(self):
@@ -213,7 +213,7 @@ class Act(Page):
                          (PAGE, ["snapshot"], list(ACTIONS)))
         self.assertEqual({a["action"]: a["may"] for a in found["actions"] if a["tier"] == CHANGES},
                          {"index": False, "fingerprint": False, "snapshot": True, "graph": False, "work": False,
-                          "session": False})
+                          "session": False, "linked": False})
         text = run_brain(self.root, "act").stdout.splitlines()
         self.assertEqual(text[0], "actions, and whether each may run with nobody there:")
         self.assertIn("  runs         check        reads    broken links, schema problems, index drift, edited inputs", text)

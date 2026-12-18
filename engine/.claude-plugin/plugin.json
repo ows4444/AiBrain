@@ -4,5 +4,6 @@
   "description": "The engine of a brain-modelled knowledge base: encode, consolidate, recall, rehearse, maintain. Any folder with cortex/ and hippocampus/ is a brain.",
   "author": { "name": "Muhammad Awais" },
   "license": "MIT",
-  "keywords": ["knowledge-base", "memory", "obsidian", "ai-brain"]
+  "keywords": ["knowledge-base", "memory", "obsidian", "ai-brain"],
+  "types": "./types/index.d.ts"
 }

@@ -145,6 +145,7 @@ only, or its line here.
 | Video, podcast, voice | `${CLAUDE_PLUGIN_ROOT}/skills/ingest/types/transcript.md` (clean it first) |
 | This conversation (`session`) | `${CLAUDE_PLUGIN_ROOT}/skills/ingest/types/session.md` (`brain session`) |
 | A session note (`source: session`, left in `inbox/` by the SessionEnd hook) | `${CLAUDE_PLUGIN_ROOT}/skills/ingest/types/session-note.md` |
+| A session note from linked code (`project:`) | that file, then `${CLAUDE_PLUGIN_ROOT}/skills/ingest/types/linked-note.md` |
 | Chat export | `${CLAUDE_PLUGIN_ROOT}/skills/ingest/types/chat-export.md` (`brain chats`) |
 | Archive (20+ items) | `${CLAUDE_PLUGIN_ROOT}/skills/ingest/types/archive.md` (ten a batch, to the `encoder` agent) |
 | Paper | Episode built around question, method, result with real numbers, sample size, stated limitations. |

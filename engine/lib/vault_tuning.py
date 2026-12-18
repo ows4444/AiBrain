@@ -86,6 +86,9 @@ THRESHOLDS = {name: Threshold(*spec) for name, spec in {
                                           "inbox/"),
     # A note left in inbox/ is input the brain does not have yet; the digest gives its age once it has waited this long.
     "inbox_wait_days": (1, 0, 365, "days a note may wait in inbox/ before the digest says how long it has waited"),
+    # A lesson page (`lesson:`) holds while the owner says it does: one not reviewed for this long comes back to them
+    # (`brain approve waiting`, the briefing) until they reconfirm it (`brain approve page`) or let it go.
+    "reconfirm_days": (90, 1, 3650, "days after the owner last reviewed a lesson page before it comes back to them"),
     # A plan whose last step closed this long ago (or that started this long ago, none closed) has stalled.
     "stall_days": (7, 1, 90, "days with no step of a plan closed before the plan counts as stalled"),
     "goal_slip_days": (30, 0, 3650, "an open goal due within this many days, with nothing done lately, is at risk"),

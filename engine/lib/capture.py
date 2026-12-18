@@ -7,13 +7,15 @@ Writes TEXT, as it was given, to inbox/<today>-<slug>.md; the slug is its first
 words, and a second note of the same words on the same day gets `-2`. Above it,
 a frontmatter `title:`: its first line, cut at a word to 70 characters, which
 `brain new episode --from` takes as the episode's title. That is all it does:
-no page, no link, no log line. /ingest moves inbox notes into
+no page, no link, no log line; the note is recorded as it arrives
+(hippocampus/arrivals.md, arrivals.py), as every inbox note is. /ingest moves inbox notes into
 senses/ and encodes them, and logs them then; until then the briefing and the
 status line count them. A line that holds what looks like a credential is
 refused and nothing is written.
 """
 import os
 
+import arrivals
 from names import free_name, quoted_line, slug
 from refusal import Refused
 from secret_scan import scan_text
@@ -49,6 +51,7 @@ def capture(root, text, today=None):
     note = f"---\ntitle: {quoted_line(title_of(text))}\n---\n{text}\n"  # the title: none of its own date, so
     with open(os.path.join(root, rel), "w", encoding="utf-8") as fh:  # the same line twice is still a duplicate
         fh.write(note)
+    arrivals.record(root, [rel], "capture")
     return {"note": rel, "bytes": len(note.encode("utf-8"))}
 
 

@@ -63,7 +63,7 @@ class IndexCommand(TempBrain):
             "- [[spacing-effect]] - Study spread over days is kept longer than the same study in one sitting.", "",
             "## Entities", "", "_Nothing yet._", "", "## Insights", "", "_Nothing yet._", "",
             "## Procedures", "", "_Nothing yet._", "", "## Decisions", "", "_Nothing yet._", "",
-            "## Episodes", "", "- [[cepeda-2006]] - A review of 254 studies of spacing.", "", ""]))
+            "## Specs", "", "_Nothing yet._", "", "## Episodes", "", "- [[cepeda-2006]] - A review of 254 studies of spacing.", "", ""]))
         self.assertEqual(self.check()["not_in_index"], [])
         self.assertEqual(index.rebuild(self.root, today=TODAY)["changed"], False)  # a second run has nothing to do
         self.assertEqual(self.text(), now)

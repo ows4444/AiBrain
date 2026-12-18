@@ -18,7 +18,7 @@ import unicodedata
 __all__ = [
     "LINK", "FRONTMATTER", "BLOCK_ITEM", "FILE_NAME", "FENCE", "INLINE_CODE", "DATE", "LOG_LINE", "CANDIDATES",
     "GAPS", "LIMITS", "TYPED_LINK", "SECTION", "CLAIM", "OWNER_SAW", "MEMORY_DIRS", "PAGE_TYPES", "TYPE_FOLDERS",
-    "PROJECTS_DIR", "DORMANT_DIR", "SYSTEM_TYPES", "SYSTEM_PATHS", "STATUSES", "DECISION_STATUSES", "OUTCOMES",
+    "PROJECTS_DIR", "DORMANT_DIR", "SYSTEM_TYPES", "SYSTEM_PATHS", "STATUSES", "DECISION_STATUSES", "SPEC_STATUSES", "SPEC_FROZEN", "CRITERION", "OUTCOMES",
     "GENERATED", "RELATIONS", "SUPERSEDES", "SUPERSEDING_TYPES", "CLAIM_TAGS", "CLAIM_SECTIONS", "CLAIM_RESULTS", "PROBABILITY_TAGS", "MAX_TAGS",
     "SUMMARY_MAX", "SUMMARY_BODY_WORDS", "MAX_ANSWERS", "ANSWER_MAX", "LOG_PATH", "FIELDS", "PROJECT_STATUSES",
     "PROJECT_FIELDS", "REQUIRED_FIELDS", "PRIVATE_FIELDS", "OPS", "SALIENT", "OWNER_FILE", "CHARACTER_FILE",
@@ -29,6 +29,8 @@ __all__ = [
     "character_text", "character_lines", "owner_goals", "salience_level", "stem", "spelled", "tokens",
     "tag_vocabulary", "CLOCK_ENV", "clock", "clock_day", "VERDICT", "RATINGS", "QUESTION_SET", "EVAL_LAST",
     "PLAN_HEADING", "PLAN_STEP", "STEP_ID", "CHECK_KINDS", "CHECK_LINE", "plan_in", "plan_problems",
+    "RISKS", "AUTONOMIES", "STEP_DEFAULTS", "PROPERTY_KINDS", "PROPERTY_LINE", "owner_closes", "step_risk",
+    "step_autonomy",
 ]
 
 LINK = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
@@ -95,10 +97,10 @@ OWNER_SAW = re.compile(r"\(owner, \d{4}-\d{2}-\d{2}\)")
 # Long-term memory lives in cortex/; the hippocampus holds the index, the log
 # and metrics, which point at memories but are not memories themselves.
 MEMORY_DIRS = ("cortex", "hippocampus")
-PAGE_TYPES = ("episode", "concept", "entity", "insight", "decision", "procedure")
+PAGE_TYPES = ("episode", "concept", "entity", "insight", "decision", "procedure", "spec")
 # The folder of cortex/ a page of each type lives in: `brain new` writes it there, `brain restore` brings it back.
 TYPE_FOLDERS = {"episode": "episodes", "concept": "concepts", "entity": "entities", "insight": "insights",
-                "decision": "decisions", "procedure": "procedures"}
+                "decision": "decisions", "procedure": "procedures", "spec": "specs"}
 # Working memory: each prefrontal/<name>/CLAUDE.md is a project page named
 # <name>. Its links count (they keep what it depends on from fading, and are
 # checked like any link), but it is not long-term memory, so it stays out of
@@ -108,7 +110,7 @@ PROJECTS_DIR = "prefrontal"
 # still does, so a link to a dormant page is a known state, not a broken link.
 DORMANT_DIR = "dormant"
 SYSTEM_TYPES = ("index", "log", "metrics", "fingerprints", "intentions", "tuning", "policy", "keep-out", "agents",
-                "project")
+                "runs", "approvals", "arrivals", "project")
 # A system type names one fixed file. Declared anywhere else it would exempt a
 # memory page from every check, so there it is a schema problem, and the page
 # is treated as an ordinary (untyped) page. Projects get theirs from their folder.
@@ -122,6 +124,9 @@ SYSTEM_PATHS = {
     "policy": "hippocampus/policy.md",
     "keep-out": "hippocampus/keep-out.md",
     "agents": "hippocampus/agents.md",
+    "runs": "hippocampus/runs.md",
+    "approvals": "hippocampus/approvals.md",
+    "arrivals": "hippocampus/arrivals.md",
 }
 
 
@@ -134,6 +139,14 @@ STATUSES = ("emerging", "established")
 # A decision is weighed (open), made with a date to check how it went
 # (decided), then compared against what was expected (reviewed).
 DECISION_STATUSES = ("open", "decided", "reviewed")
+# A spec says what a project's work must do, as criteria a check can hold it to: drafted, approved (then its
+# criteria are frozen: a change is a new spec that supersedes it), or superseded by that newer spec.
+SPEC_STATUSES = ("draft", "approved", "superseded")
+SPEC_FROZEN = ("approved", "superseded")
+# A criterion is one line in the form EARS gives requirements: `When <event>, the system shall <response>`,
+# `While <state>, ...`, `If <unwanted event>, then ...`, `Where <feature>, ...`, or `The system shall ...`.
+CRITERION = re.compile(r"^(?:(?:When|While|Where|If)\b.+?,\s*(?:then\s+)?(?:the|The)\s.+?\bshall\b|The\s.+?\bshall\b).+",
+                       re.S)
 OUTCOMES = ("as-expected", "better", "worse", "mixed")
 # An episode the brain wrote itself (/explore) rather than encoded from input.
 GENERATED = "generated"
@@ -142,7 +155,7 @@ RELATIONS = ("supports", "contradicts", "extends", "part-of", "applies", "supers
 # it first and flags the old one `replaced`. Only these types carry it (the owner's answer, 2026-12-16): a
 # changed decision, a newer source. Concepts and insights have their own ways (disputed, /maintain merge).
 SUPERSEDES = "supersedes"
-SUPERSEDING_TYPES = ("decision", "episode")
+SUPERSEDING_TYPES = ("decision", "episode", "spec")
 # What each line of a decision's reasoning is, so evidence and guesses stay
 # apart: an observation cites a page (or the owner, dated); the rest are the
 # owner's reading, guesses and the choice itself.
@@ -182,7 +195,11 @@ FIELDS = {
     "aliases":       dict(),
     "answers":       dict(private=True),
     "tags":          dict(private=True),
-    "status":        dict(on=("concept", "decision", "procedure"), private=True),
+    "status":        dict(on=("concept", "decision", "procedure", "spec"), private=True),
+    "project":       dict(on=("spec",)),
+    "lesson":        dict(on=("concept", "procedure", "insight"), values=("constraint", "lesson", "pitfall",
+                                                                           "failure-pattern")),
+    "by":            dict(on=("concept", "procedure", "insight"), values=("agent",), private=True),
     "input":         dict(on=("episode",), private=True),
     "url":           dict(),
     "author":        dict(),
@@ -206,6 +223,7 @@ PROJECT_STATUSES = ("active", "paused", "done")
 PROJECT_FIELDS = {
     "status":  dict(values=PROJECT_STATUSES),
     "due":     dict(date=True),
+    "repo":    dict(),  # where the project's code is: `run:` checks run there (steps.py), the owner's to set
     "created": dict(date=True),
     "updated": dict(date=True),
 }
@@ -392,15 +410,39 @@ def system_type_at(kind, rel):
 PLAN_HEADING = re.compile(r"^## Plan(?:[ \t]+(\d{4}-\d{2}-\d{2}))?[ \t]*$")
 PLAN_STEP = re.compile(r"^[-*][ \t]+\[([ xX])\][ \t]+(.*?)[ \t]*$")
 STEP_ID = re.compile(r"(?:^|[ \t])\^([a-z0-9][a-z0-9-]*)$")
-CHECK_KINDS = ("exists", "contains", "commit", "status")
+CHECK_KINDS = ("exists", "contains", "commit", "status", "run")
 CHECK_LINE = re.compile(rf"^[ \t]+[-*][ \t]+({'|'.join(CHECK_KINDS)}):[ \t]*(.*?)[ \t]*$")
+# What a step is, beside what proves it: how much harm it can do when wrong (`risk:`), how far an agent may go on it
+# alone (`autonomy:`: hitl, a person in the loop at every step; hotl, a person on the loop, who reviews; auto), and
+# the spec it serves (`spec: [[page]]`). Written as indented lines under the step, like its checks.
+RISKS = ("low", "medium", "high", "critical")
+AUTONOMIES = ("hitl", "hotl", "auto")  # strictest first
+STEP_DEFAULTS = {"risk": "low", "autonomy": "hotl"}
+PROPERTY_KINDS = ("risk", "autonomy", "spec")
+PROPERTY_LINE = re.compile(rf"^[ \t]+[-*][ \t]+({'|'.join(PROPERTY_KINDS)}):[ \t]*(.*?)[ \t]*$")
+
+
+def owner_closes(step):
+    """True when only the owner may close a step: high or critical risk, or a person in the loop (hitl)."""
+    return step_risk(step) in ("high", "critical") or step_autonomy(step) == "hitl"
+
+
+def step_risk(step):
+    return step.get("risk") or STEP_DEFAULTS["risk"]
+
+
+def step_autonomy(step):
+    return step.get("autonomy") or STEP_DEFAULTS["autonomy"]
 
 
 def plan_in(text):
-    """(the day the plan started or None, [{id, text, done, checks, line}]) of a project page's `## Plan`.
+    """(the day the plan started or None, [{id, text, done, checks, line, risk, autonomy, spec, properties}]) of a
+    project page's `## Plan`.
 
     `text` is the whole page, so `line` is the step's line as an editor numbers it. `id` is None
-    for a step that has none; `checks` is [(kind, argument)] in page order. A checkbox outside
+    for a step that has none; `checks` is [(kind, argument)] in page order. `risk`, `autonomy` and
+    `spec` are what the step's first line of each says, None where it has none (step_risk and
+    step_autonomy give the defaults); `properties` is every such line, [(kind, value, line)]. A checkbox outside
     `## Plan`, an indented one, and any box in a fenced block are not steps. A check line belongs
     to the step right above it; a top-level line that is no step ends that step's checks.
     """
@@ -426,12 +468,18 @@ def plan_in(text):
             named = STEP_ID.search(box.group(2))
             step = {"id": named.group(1) if named else None,
                     "text": box.group(2)[:named.start()].strip() if named else box.group(2),
-                    "done": box.group(1) != " ", "checks": [], "line": number}
+                    "done": box.group(1) != " ", "checks": [], "line": number,
+                    "risk": None, "autonomy": None, "spec": None, "properties": []}
             steps.append(step)
             continue
         check = CHECK_LINE.match(line)
+        prop = PROPERTY_LINE.match(line)
         if check and step is not None:
             step["checks"].append((check.group(1), check.group(2)))
+        elif prop and step is not None:
+            step["properties"].append((prop.group(1), prop.group(2), number))
+            if step[prop.group(1)] is None:
+                step[prop.group(1)] = prop.group(2)
         elif line[0] not in " \t":
             step = None
     return start, steps
@@ -447,6 +495,17 @@ def plan_problems(steps):
             lines.setdefault(s["id"], []).append(s["line"])
     out += [f"^{name}: {len(at)} steps share it (lines {', '.join(map(str, at))})"
             for name, at in lines.items() if len(at) > 1]
+    allowed = {"risk": RISKS, "autonomy": AUTONOMIES}
+    for s in steps:
+        seen = set()
+        for kind, value, line in s.get("properties", []):
+            if kind in seen:
+                out.append(f"line {line}: a second `{kind}:` under one step (keep one): {s['text']}")
+            seen.add(kind)
+            if kind in allowed and value not in allowed[kind]:
+                out.append(f"line {line}: `{kind}: {value}` is not one of {', '.join(allowed[kind])}")
+            if kind == "spec" and not re.fullmatch(r"\[\[[^\]|#]+\]\]", value):
+                out.append(f"line {line}: write it as `spec: [[page]]`, one spec a step")
     return out
 
 

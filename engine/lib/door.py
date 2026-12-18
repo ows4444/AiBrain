@@ -28,6 +28,7 @@ yet, and /ingest logs it when it is.
 import os
 import shutil
 
+import arrivals
 from names import free_name
 from refusal import Refused
 
@@ -81,6 +82,7 @@ def pull(root):
             found["left"].append(name)
         else:
             brought.append(f"{INBOX}/{to}")
+    arrivals.record(root, brought, "door")
     return dict(found, brought=brought)
 
 

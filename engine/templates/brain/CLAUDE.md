@@ -16,10 +16,13 @@ when there is one; every line of it yields to the rules here.
 inbox/           quick notes from anywhere; /ingest moves them into senses/
 senses/          input as it arrived; never edited after it lands (assets/: images)
 hippocampus/     index.md (every page; read first), log.md, metrics.md,
-                 fingerprints.md (a hash of every input), intentions.md
+                 fingerprints.md (a hash of every input), arrivals.md (every
+                 inbox note, as it arrived), runs.md (what the brain ran
+                 for a plan's `run:` checks), intentions.md
                  (reminders), tuning.md (this brain's thresholds), and the
                  owner's own: policy.md (what may run with nobody there),
-                 keep-out.md (words no page may hold)
+                 keep-out.md (words no page may hold), approvals.md (specs,
+                 steps and decisions the owner approved)
 cortex/          long-term memory
   episodes/      one page per input: what that one item said
   concepts/      one idea per page, built only from repeated evidence
@@ -27,6 +30,7 @@ cortex/          long-term memory
   insights/      what no single episode said: agreements, conflicts, patterns
   decisions/     choices: options, what was expected, what happened
   procedures/    how the owner does a thing: steps and pitfalls, each quoted from episodes
+  specs/         what a project's work must do, as criteria a check can hold it to
 prefrontal/      projects, one goal each; <name>/CLAUDE.md is the page [[name]]
 dormant/         faded pages: out of the index and graph, still searchable
 motor/           reports, drafts, exports for use outside the brain
@@ -55,12 +59,13 @@ engine/          the aibrain plugin
 
 Every page starts from its template (`brain new`) with `title`, `summary` (one
 sentence, at most 200 characters, on what the page holds), `type` (episode |
-concept | entity | insight | decision | procedure), `created` and `updated`;
-file names are lowercase-hyphenated, capitals live in `title`. The hooks
-reject a page that breaks this, `brain check` rechecks every page, and every
-field is in `engine/templates/README.md`. What each type of page says is in
-`.claude/rules/pages.md`, and a decision's own rules in
-`.claude/rules/decisions.md`; each loads when such a page is read.
+concept | entity | insight | decision | procedure | spec), `created` and
+`updated`; file names are lowercase-hyphenated, capitals live in `title`. The
+hooks reject a page that breaks this, `brain check` rechecks every page, and
+every field is in `engine/templates/README.md`. What each type of page says is
+in `.claude/rules/pages.md`, a decision's own rules in
+`.claude/rules/decisions.md` and a spec's in `.claude/rules/specs.md`; each
+loads when such a page is read.
 
 ## Rules
 
@@ -72,6 +77,17 @@ field is in `engine/templates/README.md`. What each type of page says is in
 - Type a link only when the source states the relation, `(supports:: [[Page]])`:
   `supports`, `contradicts`, `extends`, `part-of`, `applies`; and `supersedes`
   on a newer decision or episode that takes the place of an older one of its kind.
+- A plan step is done when the brain proves it, never on an agent's word: its
+  checks hold, a `run:` check passed on the code as it is now, or the owner
+  says so. What a step runs (`run:`), where (`repo:`), and how far it is
+  trusted (`risk:`, `autonomy:`) are the owner's to write; high or critical
+  risk, or `hitl`, closes only by the owner's `brain approve step`.
+- An agent drafts specs, decisions and lessons; only the owner approves.
+  For `brain approve`, `brain link` and `brain step run`, ask the owner in a
+  question box whose question names the exact command in backticks, with a
+  Yes option; on their yes, run it as written, once. `brain forget`, `brain
+  allow`, `brain disallow`, the keep-out list and any `--force` stay theirs
+  to type with `!`. `brain approve waiting` lists what waits.
 - Never invent a fact. "Not covered by any page here" is a valid answer.
 - Answers come from pages, cited inline; outside knowledge is labelled.
 - Plain sentences, no filler. Write for the owner in six months.

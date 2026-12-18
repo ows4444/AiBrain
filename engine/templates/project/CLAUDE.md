@@ -4,6 +4,7 @@ type: project
 status: active
 goal:
 due:
+repo:
 created:
 updated:
 ---
@@ -39,7 +40,11 @@ what turns a focused assistant back into a general chat window.
 
 The steps, in the order of work: `- [ ] what ^id`, the id one word that no
 other step here has. Only the owner, or a check written under a step, closes
-it; an agent's word never does.
+it; an agent's word never does. Under a step: its checks (`- exists:`,
+`- contains:`, `- commit:`, `- status:`, and `- run: <command>`, run in
+`repo:`), and what it is (`- risk: low|medium|high|critical`,
+`- autonomy: hitl|hotl|auto`, `- spec: [[page]]`). `run:` lines and `repo:`
+are the owner's to write; high or critical risk, or hitl, the owner closes.
 
 - [ ] First step ^first
 
